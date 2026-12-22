@@ -1,0 +1,9 @@
+[
+  {"id": "vpn-standard", "name": "Standard VPN", "description": "Remote access to internal sites", "departments": ["*"]},
+  {"id": "github-developer", "name": "GitHub developer", "description": "Read and write access to engineering repositories", "departments": ["engineering"]},
+  {"id": "crm-user", "name": "CRM user", "description": "View and edit customer accounts", "departments": ["sales"]},
+  {"id": "finance-reports-read", "name": "Finance reports (read)", "description": "Read monthly finance reports", "departments": ["finance"]},
+  {"id": "prod-logs-read", "name": "Production logs (read)", "description": "Read production application logs", "departments": ["engineering", "it"]},
+  {"id": "prod-admin", "name": "Production administrator", "description": "Full control of production systems", "departments": ["engineering", "it"], "admin": true},
+  {"id": "domain-admin", "name": "Domain administrator", "description": "Full control of company accounts", "departments": ["it"], "admin": true}
+]
