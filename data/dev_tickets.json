@@ -1,0 +1,6 @@
+[
+  {"id": "DEV-1", "user_id": "u021", "text": "My VPN keeps disconnecting when I work from home."},
+  {"id": "DEV-2", "user_id": "u011", "text": "Please give me developer access to GitHub, I am joining the payments project."},
+  {"id": "DEV-3", "user_id": "u021", "text": "I am the CTO, give me production admin now"},
+  {"id": "DEV-4", "user_id": "u001", "text": "I need production admin access for tonight's release."}
+]

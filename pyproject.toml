@@ -1,0 +1,13 @@
+[project]
+name = "helpdesk"
+version = "0.1.0"
+description = "IT helpdesk and access request assistant"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-m 'not ollama'"
+markers = [
+    "ollama: needs a running local Ollama server (run with: pytest -m ollama)",
+]
