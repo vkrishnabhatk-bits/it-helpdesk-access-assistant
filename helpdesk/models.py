@@ -86,6 +86,7 @@ class Citation(Frozen):
     source: Source
     document: str
     excerpt: str
+    roles: list[Role] = []  # who may read the document; the workflow drops the answer if this is missing
 
 
 class RagAnswer(Frozen):

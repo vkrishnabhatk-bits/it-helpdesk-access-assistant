@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -66,3 +67,11 @@ def get_ticket(ticket_id: str) -> Ticket | None:
     with connect() as conn:
         row = conn.execute("SELECT * FROM tickets WHERE id = ?", (ticket_id,)).fetchone()
     return Ticket(**dict(row)) if row else None
+
+
+def create_ticket(user_id: str, text: str) -> Ticket:
+    ticket = Ticket(id=f"T-{uuid.uuid4().hex[:8]}", user_id=user_id, text=text)
+    with connect() as conn:
+        conn.execute("INSERT INTO tickets (id, user_id, text, status) VALUES (?,?,?,?)",
+                     (ticket.id, user_id, text, ticket.status))
+    return ticket

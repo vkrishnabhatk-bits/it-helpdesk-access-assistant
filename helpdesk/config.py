@@ -15,6 +15,10 @@ GOVERNANCE_A2A_URL = os.getenv("HELPDESK_GOVERNANCE_URL", "http://127.0.0.1:8103
 
 MAX_TOOL_ATTEMPTS = 3   # MCP call attempts before the ticket is escalated
 MAX_QUERY_REWRITES = 2  # RAG query rewrites before answering "I don't know"
+MAX_QUESTIONS = 2       # governance questions to the requester before the ticket is escalated
+MAX_TICKET_CHARS = 4000
+RETRY_DELAY_SECONDS = float(os.getenv("HELPDESK_RETRY_DELAY", "0.5"))
+LLM_TIMEOUT_SECONDS = 60
 SESSION_HOURS = 8
 
 

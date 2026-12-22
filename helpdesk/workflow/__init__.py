@@ -1,5 +1,5 @@
-"""LangGraph workflow. Owner: Venkatakrishna Bhat K.
+"""LangGraph workflow. Owner: Venkatakrishna Bhat K. Start with `assistant.Assistant`."""
 
-classify -> knowledge base answer, or access request -> governance -> manager approval
--> provision -> confirm -> close.
-"""
+from helpdesk.workflow.assistant import Assistant, NotWaiting, Outcome
+
+__all__ = ["Assistant", "NotWaiting", "Outcome"]

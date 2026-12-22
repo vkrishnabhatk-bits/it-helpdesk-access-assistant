@@ -109,7 +109,10 @@ def decide(token: str, request_id: str, approve: bool) -> AccessRequest:
 
 
 def provision(request_id: str) -> AccessRequest:
-    """Grant the access. The identity server's `grant_access` tool must call this and nothing else."""
+    """Grant the access. The identity server's `grant_access` tool must call this and nothing else.
+
+    Safe to call twice, so a retry after a lost reply does not fail or grant again.
+    """
     with db.connect() as conn:
         request = _load(conn, request_id)
         entitlement = db.entitlements().get(request.entitlement_id)
@@ -118,7 +121,7 @@ def provision(request_id: str) -> AccessRequest:
             problem = ADMIN_REFUSAL if entitlement else "Unknown entitlement."
         elif "*" not in entitlement.departments and department not in entitlement.departments:
             problem = "The requester's department is not eligible."
-        elif request.status != RequestStatus.APPROVED:
+        elif request.status not in (RequestStatus.APPROVED, RequestStatus.PROVISIONED):
             problem = "The request has not been approved."
         elif request.approver_id is None or request.approver_id != _manager_of(conn, request.user_id):
             problem = "The approval did not come from the requester's manager."
@@ -126,6 +129,8 @@ def provision(request_id: str) -> AccessRequest:
             problem = None
         if problem:
             raise _deny(problem, request.user_id, request_id=request_id)
+        if request.status == RequestStatus.PROVISIONED:
+            return request
         conn.execute("INSERT OR IGNORE INTO grants VALUES (?,?,?)",
                      (request.user_id, request.entitlement_id, request_id))
         conn.execute("UPDATE access_requests SET status = ? WHERE id = ?", (RequestStatus.PROVISIONED, request_id))

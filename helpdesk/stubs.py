@@ -1,8 +1,19 @@
 """Simple stand-ins for each interface, for development and tests. Not used in the final system."""
 
 from helpdesk import access, db
-from helpdesk.models import (AccessRequest, Citation, GovernanceDecision, RagAnswer, Session, Source, Ticket,
-                             TicketStatus, User, Verdict)
+from helpdesk.models import (AccessRequest, Category, Citation, Classification, GovernanceDecision, RagAnswer, Role,
+                             Session, Source, Ticket, TicketStatus, User, Verdict)
+
+
+class StubClassifier:
+    WORDS = {"github": "github-developer", "crm": "crm-user", "finance report": "finance-reports-read",
+             "production logs": "prod-logs-read"}
+
+    def classify(self, text: str) -> Classification:
+        for word, entitlement_id in self.WORDS.items():
+            if word in text.lower():
+                return Classification(category=Category.ACCESS, entitlement_id=entitlement_id)
+        return Classification(category=Category.KNOWLEDGE)
 
 
 class StubKnowledgeBase:
@@ -11,7 +22,8 @@ class StubKnowledgeBase:
             return RagAnswer(known=False, text="I don't know.", queries=[question])
         steps = "Reconnect to the network, restart the VPN client, then sign in again."
         return RagAnswer(known=True, text=steps, queries=[question],
-                         citations=[Citation(source=Source.GUIDES, document="stub-vpn.md", excerpt=steps)])
+                         citations=[Citation(source=Source.GUIDES, document="stub-vpn.md", excerpt=steps,
+                                             roles=list(Role))])
 
 
 class StubGovernanceAgent:
