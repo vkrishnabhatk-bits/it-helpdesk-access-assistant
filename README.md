@@ -12,7 +12,8 @@ and a manager's approval. Agentic AI Assignment 2, Problem 3.
 | Part | Folder | Owner | State |
 |------|--------|-------|-------|
 | Shared core: models, login, access rules, audit | `helpdesk/` | Venkatakrishna Bhat K | Ready |
-| LangGraph workflow, input and output guardrails | `helpdesk/workflow/` | Venkatakrishna Bhat K | To do |
+| LangGraph workflow | `helpdesk/workflow/` | Venkatakrishna Bhat K | Ready, using stand-ins for the other parts |
+| Guardrails: input, retrieval, tool calls, output | `helpdesk/guardrails.py`, `helpdesk/workflow/tools.py` | Venkatakrishna Bhat K | Ready |
 | Knowledge base and agentic RAG | `helpdesk/rag/`, `data/kb/` | Mopuri Nagaraju | To do |
 | A2A governance agent | `helpdesk/governance/` | Mopuri Nagaraju | To do |
 | Ticketing and identity MCP servers | `helpdesk/mcp_servers/` | D Asritha | To do |
@@ -22,10 +23,15 @@ and a manager's approval. Agentic AI Assignment 2, Problem 3.
 ## How it works
 
 ```
-login -> classify -> knowledge base answer ---------------------------> confirm -> close
-                  -> access request -> governance -> manager -> grant -> confirm -> close
-                  -> no answer, or admin rights ----------------------> a person in IT
+login -> input check -> classify -> knowledge base answer -> user confirms -> close
+                                 -> access request -> governance -> manager -> grant -> confirm -> close
+
+admin request, rule-breaking message, no answer or repeated failure -> a person in IT
 ```
+
+- **Branch:** the classifier picks a route. It cannot approve or grant anything.
+- **Human approval:** the run pauses, and is saved to disk, until the requester's manager decides.
+- **Bounded retry:** a step that calls a service is tried at most 3 times, then a person takes over.
 
 ## Setup
 
@@ -46,10 +52,40 @@ and `ollama pull nomic-embed-text`.
 The database and audit log live in `~/.it-helpdesk`, outside the repository. Set `HELPDESK_RUNTIME`
 to use another folder.
 
+To run four example tickets through the workflow with the real model and stand-ins for the other parts:
+
+```bash
+python -m helpdesk.workflow
+pytest -m ollama           # checks the real model's sorting of 20 tickets
+```
+
+## Using the workflow
+
+The UI and the scoring script need only `helpdesk.workflow.Assistant`:
+
+```python
+token = auth.login("u011", "demo1234").token
+ticket = assistant.create_ticket(token, "I need developer access to GitHub")
+outcome = assistant.submit(token, ticket.id)
+```
+
+`outcome.waiting_for` says what to show next:
+
+| `waiting_for` | Call next | Who |
+|---------------|-----------|-----|
+| `"confirmation"` | `confirm(token, ticket_id, solved)` | Requester |
+| `"input"` | `answer_question(token, ticket_id, text)` | Requester |
+| `"manager"` | `decide(token, request_id, approve)`; list with `access.pending_for(token)` | Manager |
+| `None` | Nothing: the ticket is closed or with a person (see `outcome.status`) | |
+
 ## Building your part
 
 - Implement the matching interface in `helpdesk/interfaces.py`. Until the other parts are ready, use
   the stand-ins in `helpdesk/stubs.py`.
+- Raise `Unavailable` when a retry could help and `AccessDenied` when a rule refused the call. Only the
+  first is retried.
+- Knowledge base: fill in `Citation.roles` from the document. The workflow drops an answer that has no
+  citation, or that cites a document the user's role may not read.
 - Agree any change to `helpdesk/models.py` or `helpdesk/interfaces.py` with the team first.
 - Work on your own branch and open a pull request with tests.
 

@@ -1,8 +1,23 @@
-"""The seams between the four parts. Build against these; use `helpdesk.stubs` until a part is ready."""
+"""The seams between the four parts. Build against these; use `helpdesk.stubs` until a part is ready.
+
+Errors: raise `Unavailable` when trying again could help (service down, timeout, bad model output) and
+`helpdesk.access.AccessDenied` when a rule refused the call. The workflow retries only the first.
+"""
 
 from typing import Protocol
 
-from helpdesk.models import AccessRequest, GovernanceDecision, RagAnswer, Session, Ticket, TicketStatus, User
+from helpdesk.models import (AccessRequest, Classification, GovernanceDecision, RagAnswer, Session, Ticket,
+                             TicketStatus, User)
+
+
+class Unavailable(Exception):
+    """A service failed in a way that may work on another attempt."""
+
+
+class Classifier(Protocol):
+    """Owner: Venkatakrishna (`helpdesk.workflow.classifier`)."""
+
+    def classify(self, text: str) -> Classification: ...
 
 
 class KnowledgeBase(Protocol):
