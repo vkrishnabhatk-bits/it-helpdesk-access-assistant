@@ -243,7 +243,7 @@ def it_tab() -> None:
     st.caption("Personal data is masked before it is written.")
     entries = list(reversed(audit.read()))
     events = sorted({e["event"] for e in entries})
-    refusals = [e for e in entries if e["event"] in ("access.refused", "access.denied", "tool.blocked")]
+    refusals = [e for e in entries if e["event"] in ("access.refused", "access.denied", "tool.blocked", "mcp.refused")]
     st.metric("Refusals and blocked calls", len(refusals))
     chosen = st.multiselect("Events", events, placeholder="All events")
     shown = [e for e in entries if not chosen or e["event"] in chosen]

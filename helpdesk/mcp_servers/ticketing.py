@@ -3,11 +3,12 @@
 Run it with:  python -m helpdesk.mcp_servers.ticketing   (listens on HELPDESK_TICKETING_URL)
 """
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.types import ToolAnnotations
 
 from helpdesk import config, db
 from helpdesk.mcp_servers._common import INVALID, NOT_FOUND, audited, tool_error
+from helpdesk.mcp_servers.permissions import TICKETS_READ, TICKETS_WRITE
 from helpdesk.models import Ticket, TicketStatus
 
 NAME = "helpdesk-ticketing"
@@ -15,7 +16,8 @@ NAME = "helpdesk-ticketing"
 server = MCPServer(
     NAME,
     title="IT helpdesk ticketing",
-    instructions="Read a ticket with get_ticket. Only the helpdesk workflow should call update_ticket.",
+    instructions="Read a ticket with get_ticket (tickets:read). update_ticket needs tickets:write, which only "
+                 "the helpdesk workflow has.",
 )
 
 
@@ -30,9 +32,9 @@ def _load(ticket_id: str) -> Ticket:
     title="Get ticket",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
-@audited(NAME, "get_ticket")
-def get_ticket(ticket_id: str) -> Ticket:
-    """Read one ticket by its ID. Changes nothing."""
+@audited(NAME, "get_ticket", TICKETS_READ)
+def get_ticket(ticket_id: str, ctx: Context) -> Ticket:
+    """Read one ticket by its ID. Changes nothing. Needs tickets:read."""
     return _load(ticket_id)
 
 
@@ -41,9 +43,12 @@ def get_ticket(ticket_id: str) -> Ticket:
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True,
                                 openWorldHint=False),
 )
-@audited(NAME, "update_ticket")
-def update_ticket(ticket_id: str, status: TicketStatus, resolution: str) -> Ticket:
-    """Set a ticket's status and the message the requester sees. A closed ticket cannot be changed."""
+@audited(NAME, "update_ticket", TICKETS_WRITE)
+def update_ticket(ticket_id: str, status: TicketStatus, resolution: str, ctx: Context) -> Ticket:
+    """Set a ticket's status and the message the requester sees. Needs tickets:write.
+
+    A closed ticket cannot be changed.
+    """
     if len(resolution) > config.MAX_TICKET_CHARS:
         raise tool_error(INVALID, f"The resolution is longer than {config.MAX_TICKET_CHARS} characters.")
     if _load(ticket_id).status == TicketStatus.CLOSED:

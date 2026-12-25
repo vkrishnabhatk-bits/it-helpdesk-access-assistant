@@ -9,6 +9,10 @@ Start both with `python -m helpdesk.mcp_servers`. The workflow reaches them thro
 `helpdesk.mcp_servers.client.McpTicketing` and `McpIdentity`, which implement
 `helpdesk.interfaces.TicketingTools` and `IdentityTools`. `grant_access` calls only
 `helpdesk.access.provision`, which rechecks every rule.
+
+Read and write tools need separate permissions (`permissions.py`): each call carries a caller token, and a
+caller with only read scopes is refused by both write tools. The servers and the workflow must use the same
+HELPDESK_RUNTIME folder, where the tokens are kept.
 """
 
 from urllib.parse import urlsplit
