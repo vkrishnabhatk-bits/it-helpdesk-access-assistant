@@ -77,6 +77,29 @@ def test_closed_ticket_cannot_be_changed(tickets):
     assert db.get_ticket("DEV-1").status == TicketStatus.CLOSED
 
 
+def test_closing_again_after_a_lost_reply_is_safe(tickets, monkeypatch, token):
+    monkeypatch.setattr(config, "RETRY_DELAY_SECONDS", 0)
+    update, calls = tickets.update_ticket, []
+
+    def lose_first_reply(*args, **kwargs):
+        result = update(*args, **kwargs)
+        calls.append(result)
+        if len(calls) == 1:
+            raise Unavailable("The reply was lost.")
+        return result
+
+    monkeypatch.setattr(tickets, "update_ticket", lose_first_reply)
+    assistant = Assistant(classifier=stubs.StubClassifier(), knowledge=stubs.StubKnowledgeBase(),
+                          governance=stubs.StubGovernanceAgent(), ticketing=tickets,
+                          identity=McpIdentity(identity.server))
+    try:
+        assistant.submit(token("u021"), "DEV-1")
+        assert assistant.confirm(token("u021"), "DEV-1", True).status == TicketStatus.CLOSED
+        assert len(calls) == 2
+    finally:
+        assistant.shutdown()
+
+
 def test_bad_status_is_refused(tickets):
     with pytest.raises(ValueError):
         tickets.update_ticket("DEV-1", "deleted", "x")

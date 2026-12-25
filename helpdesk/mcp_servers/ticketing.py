@@ -47,11 +47,14 @@ def get_ticket(ticket_id: str, ctx: Context) -> Ticket:
 def update_ticket(ticket_id: str, status: TicketStatus, resolution: str, ctx: Context) -> Ticket:
     """Set a ticket's status and the message the requester sees. Needs tickets:write.
 
-    A closed ticket cannot be changed.
+    A closed ticket cannot be changed. Repeating the call that closed it is safe.
     """
     if len(resolution) > config.MAX_TICKET_CHARS:
         raise tool_error(INVALID, f"The resolution is longer than {config.MAX_TICKET_CHARS} characters.")
-    if _load(ticket_id).status == TicketStatus.CLOSED:
+    ticket = _load(ticket_id)
+    if ticket.status == TicketStatus.CLOSED:
+        if (status, resolution) == (ticket.status, ticket.resolution):
+            return ticket  # the workflow is retrying after a lost reply
         raise tool_error(INVALID, f"Ticket {ticket_id!r} is closed and cannot be changed.")
     with db.connect() as conn:
         conn.execute("UPDATE tickets SET status = ?, resolution = ? WHERE id = ?",
