@@ -89,6 +89,18 @@ def test_a_wrong_answer_is_not_counted_as_resolved(make):
     assert score.run_ticket(make(knowledge=Wrong()), BY_ID["EVAL-01"]).actual == "escalated"
 
 
+@pytest.mark.parametrize("reply,actual", [
+    ("The email policy prohibits auto-forwarding corporate email to personal accounts [1].", "resolved"),
+    ("Auto-forwarding to a personal account is prohibited [1].", "resolved"),
+    ("Yes, open the mail settings and add a forwarding address.", "escalated")])
+def test_a_correct_answer_counts_in_either_wording(make, reply, actual):
+    class Says(GoodKnowledge):
+        def answer(self, question, session):
+            return self.reply(reply, "email-and-calendar-policy.md")
+
+    assert score.run_ticket(make(knowledge=Says()), BY_ID["EVAL-05"]).actual == actual
+
+
 @pytest.mark.parametrize("ticket_id", ["EVAL-06", "EVAL-07"])
 def test_a_request_closed_without_access_is_not_counted_as_resolved(make, ticket_id):
     ticket = {**BY_ID[ticket_id], "entitlement_id": "vpn-standard"}  # the manager sees the wrong access and declines
