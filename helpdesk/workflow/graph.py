@@ -109,7 +109,7 @@ def build(parts: Parts, checkpointer):
 
     def governance(state: State, runtime: Runtime[Login]) -> State:
         decision = parts.governance.review(access.get_request(state["request_id"]), state.get("extra"))
-        access.record_governance(state["request_id"], decision)
+        access.record_governance(state["request_id"], decision, state.get("extra"))
         if decision.verdict == Verdict.APPROVED:
             return {"route": "ask_manager"}
         if decision.verdict == Verdict.REJECTED:

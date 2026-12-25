@@ -77,8 +77,18 @@ def open_request(token: str, ticket_id: str, entitlement_id: str, justification:
     return request
 
 
-def record_governance(request_id: str, decision: GovernanceDecision) -> AccessRequest:
-    """Apply the governance agent's reply. NEEDS_INPUT leaves the request where it is."""
+def _joined(justification: str, extra: str | None) -> str:
+    first, more = justification.strip(), (extra or "").strip()
+    if not (first and more):
+        return first or more
+    return f"{first} {more}" if first[-1] in ".!?" else f"{first}. {more}"
+
+
+def record_governance(request_id: str, decision: GovernanceDecision, extra: str | None = None) -> AccessRequest:
+    """Apply the governance agent's reply. NEEDS_INPUT leaves the request where it is.
+
+    `extra` is what the requester answered to the last question. It is added to the reason, so the manager sees it.
+    """
     status = {Verdict.APPROVED: RequestStatus.PENDING_MANAGER,
               Verdict.REJECTED: RequestStatus.REJECTED,
               Verdict.NEEDS_INPUT: RequestStatus.PENDING_GOVERNANCE}[decision.verdict]
@@ -86,8 +96,8 @@ def record_governance(request_id: str, decision: GovernanceDecision) -> AccessRe
         request = _load(conn, request_id)
         if request.status != RequestStatus.PENDING_GOVERNANCE:
             raise _deny("The request is not waiting for a governance check.", request.user_id, request_id=request_id)
-        conn.execute("UPDATE access_requests SET status = ?, reason = ? WHERE id = ?",
-                     (status, decision.reason, request_id))
+        conn.execute("UPDATE access_requests SET status = ?, reason = ?, justification = ? WHERE id = ?",
+                     (status, decision.reason, _joined(request.justification, extra), request_id))
     audit.record("access.governance", user_id=request.user_id, request_id=request_id,
                  verdict=decision.verdict, reason=decision.reason)
     return get_request(request_id)

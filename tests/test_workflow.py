@@ -137,6 +137,7 @@ def test_governance_question_then_approval(make, token):
     result = assistant.submit(user, "DEV-2")
     assert result.waiting_for == "input" and result.reply == "Why do you need this access?"
     assert assistant.answer_question(user, "DEV-2", "For the payments project").waiting_for == "manager"
+    assert access.pending_for(token("u010"))[0].justification.endswith(" For the payments project")
 
 
 def test_governance_questions_are_limited_and_checked(make, token):
@@ -311,8 +312,8 @@ def test_tool_gate_blocks_wrong_steps_and_wrong_records():
 
 def test_tokens_and_personal_data_stay_out_of_saved_state_and_logs(make, token, runtime):
     assistant, user = make(), token("u021")
-    ticket = assistant.create_ticket(user, "VPN is down, call Priya Menon on +91 90000 00021")
+    ticket = assistant.create_ticket(user, "VPN is down, call Asritha on +91 90000 00021")
     assistant.submit(user, ticket.id)
     assert all(user.encode() not in path.read_bytes() for path in runtime.iterdir())
     log = (runtime / "audit.jsonl").read_text()
-    assert "Priya" not in log and "90000" not in log
+    assert "Asritha" not in log and "90000" not in log

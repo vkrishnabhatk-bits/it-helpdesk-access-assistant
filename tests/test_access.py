@@ -13,7 +13,7 @@ def events():
 
 @pytest.fixture
 def pending(token):
-    """Lena's GitHub request, waiting for her manager Arjun (u010)."""
+    """Suneiil's GitHub request, waiting for the engineering manager (u010)."""
     request = access.open_request(token("u011"), "DEV-2", "github-developer", "payments project")
     return access.record_governance(request.id, OK)
 
@@ -101,6 +101,18 @@ def test_governance_can_ask_a_question_or_reject(token):
     assert access.record_governance(vague.id, agent.review(vague, "payments")).status == RequestStatus.PENDING_MANAGER
     wrong = access.open_request(token("u021"), "DEV-1", "github-developer", "please")
     assert access.record_governance(wrong.id, agent.review(wrong)).status == RequestStatus.REJECTED
+
+
+@pytest.mark.parametrize("first, extra, shown", [
+    ("CRM access", "I took over new accounts.", "CRM access. I took over new accounts."),
+    ("Can I get the CRM?", " New accounts ", "Can I get the CRM? New accounts"),
+    ("", "New accounts", "New accounts"),
+    ("CRM access", None, "CRM access"),
+])
+def test_the_manager_sees_the_reason_given_to_the_policy_check(token, first, extra, shown):
+    request = access.open_request(token("u021"), "DEV-1", "crm-user", first)
+    access.record_governance(request.id, OK, extra)
+    assert [r.justification for r in access.pending_for(token("u020"))] == [shown]
 
 
 def test_stubs_cover_the_other_interfaces(token, pending):
