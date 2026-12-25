@@ -1,11 +1,7 @@
 ---
 title: Secure Network Printing Policy
 category: policies
-roles:
-  - employee
-  - contractor
-  - manager
-  - admin
+roles: [employee, manager, it_staff]
 ---
 
 # Secure Network Printing Policy

@@ -1,11 +1,7 @@
 ---
 title: Access Governance and Least-Privilege Policy
 category: policies
-roles:
-  - employee
-  - contractor
-  - manager
-  - admin
+roles: [employee, manager, it_staff]
 ---
 
 # Access Governance and Least-Privilege Policy

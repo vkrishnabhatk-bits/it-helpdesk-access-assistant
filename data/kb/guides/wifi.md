@@ -1,11 +1,7 @@
 ---
 title: Corporate Wi-Fi Setup and Troubleshooting
 category: guides
-roles:
-  - employee
-  - contractor
-  - manager
-  - admin
+roles: [employee, manager, it_staff]
 ---
 
 # Corporate Wi-Fi Setup and Troubleshooting

@@ -2,11 +2,7 @@
 title: "Resolved Ticket: CorpNet-5G auth failure after password change"
 ticket_id: INC-1019
 category: tickets
-roles:
-  - employee
-  - contractor
-  - manager
-  - admin
+roles: [employee, manager, it_staff]
 ---
 
 # INC-1019: CorpNet-5G Authentication Failure After Password Change

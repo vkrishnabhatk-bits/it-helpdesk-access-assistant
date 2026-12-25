@@ -2,11 +2,7 @@
 title: "Resolved Ticket: Network printer queue stuck offline after Windows update"
 ticket_id: INC-1020
 category: tickets
-roles:
-  - employee
-  - contractor
-  - manager
-  - admin
+roles: [employee, manager, it_staff]
 ---
 
 # INC-1020: Network Printer Queue Stuck Offline After Windows Update
