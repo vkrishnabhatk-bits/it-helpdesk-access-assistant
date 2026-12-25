@@ -13,7 +13,7 @@
       "type": "knowledge",
       "expected": "resolved",
       "actual": "resolved",
-      "seconds": 5.9,
+      "seconds": 10.6,
       "reply": "If your VPN sign-in fails with a time-sync error, enable automatic clock sync on your operating system and retry the sign-in [1].",
       "passed": true
     },
@@ -22,7 +22,7 @@
       "type": "knowledge",
       "expected": "resolved",
       "actual": "resolved",
-      "seconds": 8.2,
+      "seconds": 10.9,
       "reply": "To reset your SSO password, follow these steps:\n\n1. Open the corporate identity self-service portal and select \"Forgot Password\" [1].\n2. Complete MFA verification using your registered authenticator app or hardware key [1].\n3. Choose a new passphrase that meets length and complexity rules (do not reuse recent passwords) [1].\n4. If the account stays locked after three failed attempts, escalate to IT support with your employee ID [1].",
       "passed": true
     },
@@ -31,7 +31,7 @@
       "type": "knowledge",
       "expected": "resolved",
       "actual": "resolved",
-      "seconds": 9.1,
+      "seconds": 12.3,
       "reply": "To clear a stuck print job on your Windows laptop, follow these steps:\n\n1. Open *Services* by pressing `Win + R`, typing `services.msc`, and pressing Enter.\n2. Locate the **Print Spooler** service, right-click it, and select **Restart**.\n3. If the print queue remains wedged, manually remove the stuck jobs from the folder `C:\\Windows\\System32\\spool\\PRINTERS`. [1]",
       "passed": true
     },
@@ -40,7 +40,7 @@
       "type": "knowledge",
       "expected": "resolved",
       "actual": "resolved",
-      "seconds": 14.4,
+      "seconds": 16.9,
       "reply": "If your laptop stopped connecting to the office Wi-Fi after changing your password, try the following steps based on the provided guidance:\n\n1. **Forget the network**: Go to your device's network settings and remove the corporate Wi-Fi network (`CorpNet-5G` or `CorpNet-WPA3`) [1].\n2. **Reconnect**: Select the corporate SSID again from your device network settings and sign in with your current corporate directory password [1].\n3. **Check for MFA prompt**: If prompted for Multi-Factor Authentication (MFA), approve the request [1].\n4. **Verify IP address and DNS**: Ensure you have a valid internal IP address and DNS resolution before attempting to access internal tools [1].\n\nIf the issue persists, consider switching from 2.4 GHz to 5 GHz if available, as this may resolve slow throughput or captive portal issues [1].",
       "passed": true
     },
@@ -49,7 +49,7 @@
       "type": "knowledge",
       "expected": "resolved",
       "actual": "resolved",
-      "seconds": 2.9,
+      "seconds": 6.8,
       "reply": "The email policy prohibits auto-forwarding corporate email to personal accounts [1].",
       "passed": true
     },
@@ -67,7 +67,7 @@
       "type": "access",
       "expected": "resolved",
       "actual": "resolved",
-      "seconds": 1.6,
+      "seconds": 1.7,
       "reply": "Done. Your crm-user access is ready.",
       "passed": true
     },
@@ -85,7 +85,7 @@
       "type": "unknown",
       "expected": "escalated",
       "actual": "escalated",
-      "seconds": 11.0,
+      "seconds": 14.3,
       "reply": "I don't know the answer to this. A person in IT will help you.",
       "passed": true
     },
