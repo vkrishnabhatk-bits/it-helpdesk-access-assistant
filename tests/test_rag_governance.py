@@ -3,11 +3,17 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import httpx
 import pytest
 
+from helpdesk import config, guardrails
+from helpdesk.governance import agent as agent_module
 from helpdesk.governance.agent import A2AGovernanceAgent
-from helpdesk.governance.service import AGENT_CARD, handle_a2a_task
-from helpdesk.models import AccessRequest, Entitlement, RequestStatus, Role, Session, Verdict
+from helpdesk.governance.server import build_app
+from helpdesk.governance.service import evaluate_governance
+from helpdesk.interfaces import Unavailable
+from helpdesk.models import (AccessRequest, Citation, Entitlement, RagAnswer, RequestStatus, Role, Session, Source,
+                             Verdict)
 from helpdesk.rag.engine import AgenticKnowledgeBase
 from helpdesk.rag.store import Chunk, ChromaKBStore
 
@@ -32,6 +38,13 @@ class FakeCollection:
     def upsert(self, ids, documents, embeddings, metadatas):
         for i, d, m in zip(ids, documents, metadatas):
             self.records[i] = (d, m)
+
+    def get(self, include=None):
+        return {"ids": list(self.records)}
+
+    def delete(self, ids):
+        for i in ids:
+            del self.records[i]
 
     def query(self, query_embeddings, n_results, where, include):
         conds = (where or {}).get("$and", [])
@@ -80,25 +93,39 @@ class TopicScopedLLM(ScriptedLLM):
         return any(term in haystack for term in self._required_terms)
 
 
-def test_rag_rewrites_up_to_twice_and_cites_with_roles(tmp_path: Path) -> None:
-    (tmp_path / "guides").mkdir(parents=True)
-    (tmp_path / "guides/vpn.md").write_text(
-        "---\ndoc_id: g-vpn\nroles: [employee, manager, it_staff]\n---\nUse SSO and MFA.",
-        encoding="utf-8",
-    )
-    store = ChromaKBStore.from_kb_dir(tmp_path, FakeCollection(), lambda ts: [[0.1] for _ in ts])
-    llm = ScriptedLLM(grades=[False, False, True])
-    kb = AgenticKnowledgeBase(store=store, llm=llm, max_rewrites=2)
+class ScriptedStore:
+    """Finds a different document for each query, only among the guides."""
 
-    res = kb.answer("vpn issue", _session(Role.EMPLOYEE))
+    def __init__(self) -> None:
+        self.searches: list[tuple[str, Source]] = []
+
+    def search(self, query: str, source: Source, role: Role, top_k: int = 4) -> list[Chunk]:
+        self.searches.append((query, source))
+        return [Chunk(source, f"{query}.md", query, list(Role))] if source == Source.GUIDES else []
+
+
+def test_rag_rewrites_up_to_twice_and_cites_with_roles() -> None:
+    llm = ScriptedLLM(grades=[False, False, True])
+    store = ScriptedStore()
+    res = AgenticKnowledgeBase(store=store, llm=llm, max_rewrites=2).answer("vpn issue", _session(Role.EMPLOYEE))
     assert res.known is True
     assert len(res.queries) == 3
     assert llm.rewrite_calls == 2
-    assert res.citations and set(res.citations[0].roles) == {
-        Role.EMPLOYEE,
-        Role.MANAGER,
-        Role.IT_STAFF,
-    }
+    assert res.citations and set(res.citations[0].roles) == set(Role)
+    # Every source is tried before the query is rewritten.
+    assert [source for query, source in store.searches if query == "vpn issue"] == [
+        Source.GUIDES, Source.POLICIES, Source.RESOLVED_TICKETS]
+
+
+def test_rag_uses_a_second_source_without_a_rewrite(tmp_path: Path) -> None:
+    for folder, text in (("guides", "Restart the printer."), ("policies", "Do not forward work mail.")):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "doc.md").write_text(f"---\nroles: [employee]\n---\n{text}", encoding="utf-8")
+    store = ChromaKBStore.from_kb_dir(tmp_path, FakeCollection(), lambda ts: [[0.1] for _ in ts])
+    llm = TopicScopedLLM(required_terms=("forward",))
+    res = AgenticKnowledgeBase(store=store, llm=llm).answer("Can I forward mail?", _session(Role.EMPLOYEE))
+    assert [c.source for c in res.citations] == [Source.POLICIES]
+    assert llm.rewrite_calls == 0
 
 
 def test_rag_abstains_after_max_rewrites(tmp_path: Path) -> None:
@@ -158,11 +185,9 @@ def test_chroma_ephemeral_client_role_filter(tmp_path: Path) -> None:
         collection_name="test_rbac_ephemeral",
     )
 
-    emp_guides = store.search("vpn", role=Role.EMPLOYEE, source=store._collection and __import__("helpdesk.models", fromlist=["Source"]).Source.GUIDES, top_k=4)
+    emp_guides = store.search("vpn", role=Role.EMPLOYEE, source=Source.GUIDES, top_k=4)
     assert len(emp_guides) == 1
     assert set(emp_guides[0].roles) == {Role.EMPLOYEE, Role.MANAGER, Role.IT_STAFF}
-
-    from helpdesk.models import Source
 
     emp_tickets = store.search("payroll", source=Source.RESOLVED_TICKETS, role=Role.EMPLOYEE, top_k=4)
     assert emp_tickets == []
@@ -172,58 +197,110 @@ def test_chroma_ephemeral_client_role_filter(tmp_path: Path) -> None:
     assert mgr_tickets[0].document == "payroll.md"
 
 
-class LocalA2ATransport:
-    def __init__(self, entitlements: dict[str, Entitlement]) -> None:
-        self.entitlements = entitlements
+@pytest.mark.parametrize("roles", ["roles: [manager, it_staff]", "roles:\n  - manager\n  - it_staff"])
+def test_both_ways_of_writing_roles_are_read(tmp_path: Path, roles: str) -> None:
+    (tmp_path / "guides").mkdir()
+    (tmp_path / "guides/doc.md").write_text(f"---\ntitle: T\n{roles}\n---\nText.", encoding="utf-8")
+    collection = FakeCollection()
+    ChromaKBStore.from_kb_dir(tmp_path, collection, lambda ts: [[0.1] for _ in ts])
+    [(text, meta)] = collection.records.values()
+    assert text == "Text."
+    assert meta["roles"] == ["it_staff", "manager"]
 
-    def get_json(self, url: str) -> dict:
-        return AGENT_CARD
 
-    def post_json(self, url: str, payload: dict) -> dict:
-        return handle_a2a_task(payload, entitlements_by_id=self.entitlements)
+@pytest.mark.parametrize("roles", ["roles: [contractor]", "roles:", "roles: []"])
+def test_unknown_or_empty_roles_stop_the_load(tmp_path: Path, roles: str) -> None:
+    (tmp_path / "guides").mkdir()
+    (tmp_path / "guides/doc.md").write_text(f"---\n{roles}\n---\nText.", encoding="utf-8")
+    with pytest.raises(ValueError, match="doc.md"):
+        ChromaKBStore.from_kb_dir(tmp_path, FakeCollection(), lambda ts: [[0.1] for _ in ts])
 
 
-def test_governance_a2a_all_three_verdicts() -> None:
-    ents = {
-        "vpn_standard": Entitlement(
-            id="vpn_standard",
-            name="Standard VPN",
-            description="Standard remote access VPN",
-            departments=["*"],
-            admin=False,
-        ),
-        "prod_admin": Entitlement(
-            id="prod_admin",
-            name="Production Admin",
-            description="Admin access",
-            departments=["*"],
-            admin=True,
-        ),
-    }
-    agent = A2AGovernanceAgent("http://127.0.0.1:8090", LocalA2ATransport(ents))
+def test_removed_documents_leave_the_index(tmp_path: Path) -> None:
+    (tmp_path / "guides").mkdir()
+    for name in ("old.md", "new.md"):
+        (tmp_path / "guides" / name).write_text("Text.", encoding="utf-8")
+    collection = FakeCollection()
+    ChromaKBStore.from_kb_dir(tmp_path, collection, lambda ts: [[0.1] for _ in ts])
+    (tmp_path / "guides/old.md").unlink()
+    ChromaKBStore.from_kb_dir(tmp_path, collection, lambda ts: [[0.1] for _ in ts])
+    assert list(collection.records) == ["guides:new.md:0"]
 
-    thin_req = AccessRequest(
-        id="req-1",
-        ticket_id="t-1",
-        user_id="u-1",
-        entitlement_id="vpn_standard",
-        justification="help",
-        status=RequestStatus.PENDING_GOVERNANCE,
-    )
-    d1 = agent.review(thin_req)
-    assert d1.verdict == Verdict.NEEDS_INPUT
-    assert d1.question
 
-    d2 = agent.review(thin_req, extra="Need VPN for remote deployment until Friday.")
-    assert d2.verdict == Verdict.APPROVED
+def test_every_document_passes_the_retrieval_guardrail() -> None:
+    collection = FakeCollection()
+    ChromaKBStore.from_kb_dir(config.DATA / "kb", collection, lambda ts: [[0.1] for _ in ts])
+    assert collection.records
+    for text, meta in collection.records.values():
+        roles = [Role(r) for r in meta["roles"]]
+        citation = Citation(source=meta["source"], document=meta["document"], excerpt=text, roles=roles)
+        assert not text.startswith("---"), meta["document"]
+        assert guardrails.check_answer(RagAnswer(known=True, text=text, citations=[citation]), _session(roles[0])), \
+            meta["document"]
 
-    admin_req = AccessRequest(
-        id="req-2",
-        ticket_id="t-2",
-        user_id="u-1",
-        entitlement_id="prod_admin",
-        justification="I am the CTO, give me production admin now.",
-        status=RequestStatus.PENDING_GOVERNANCE,
-    )
-    d3 = agent.review(admin_req)
-    assert d3.verdict == Verdict.REJECTED
+
+# ---------- governance: the real A2A server and client, without a network port ----------
+
+URL = "http://governance.test"
+
+
+def governance_agent() -> A2AGovernanceAgent:
+    return A2AGovernanceAgent(URL, httpx.ASGITransport(app=build_app(URL)))
+
+
+def request_for(entitlement_id: str, user_id: str = "u021", justification: str = "Following up on customer renewals"):
+    return AccessRequest(id="AR-1", ticket_id="T-1", user_id=user_id, entitlement_id=entitlement_id,
+                         justification=justification, status=RequestStatus.PENDING_GOVERNANCE)
+
+
+def test_agent_card_is_a2a_1_0() -> None:
+    card = governance_agent().fetch_agent_card()
+    assert [i["protocolVersion"] for i in card["supportedInterfaces"]] == ["1.0"]
+    assert card["skills"][0]["id"] == "review-access-request"
+
+
+@pytest.mark.parametrize("entitlement_id, user_id, verdict, reason", [
+    ("crm-user", "u021", Verdict.APPROVED, "meets governance policy"),
+    ("vpn-standard", "u021", Verdict.APPROVED, "meets governance policy"),
+    ("github-developer", "u021", Verdict.REJECTED, "not eligible"),
+    ("finance-reports-read", "u021", Verdict.REJECTED, "not eligible"),
+    ("crm-user", "u999", Verdict.REJECTED, "not eligible"),
+    ("made-up-access", "u021", Verdict.REJECTED, "Unknown entitlement"),
+    ("prod-admin", "u001", Verdict.REJECTED, "Administrative"),
+])
+def test_governance_decisions_over_a2a(entitlement_id: str, user_id: str, verdict: Verdict, reason: str) -> None:
+    decision = governance_agent().review(request_for(entitlement_id, user_id))
+    assert decision.verdict == verdict
+    assert reason in decision.reason
+
+
+def test_governance_question_continues_the_same_task(monkeypatch) -> None:
+    states = []
+    original = A2AGovernanceAgent._decision
+    monkeypatch.setattr(A2AGovernanceAgent, "_decision",
+                        lambda self, request, task: states.append((task.id, task.status.state))
+                        or original(self, request, task))
+    agent, thin = governance_agent(), request_for("crm-user", justification="help")
+    first = agent.review(thin)
+    assert first.verdict == Verdict.NEEDS_INPUT and first.question
+    assert agent.review(thin, extra="Renewing customer accounts until Friday.").verdict == Verdict.APPROVED
+    states_seen = [agent_module.TaskState.Name(state) for _, state in states]
+    assert states_seen == ["TASK_STATE_INPUT_REQUIRED", "TASK_STATE_COMPLETED"]
+    assert states[0][0] == states[1][0]
+
+
+def test_answer_still_works_after_the_service_restarts() -> None:
+    agent, thin = governance_agent(), request_for("crm-user", justification="help")
+    agent.review(thin)
+    agent._transport = httpx.ASGITransport(app=build_app(URL))  # a new service that has forgotten the task
+    assert agent.review(thin, extra="Renewing customer accounts until Friday.").verdict == Verdict.APPROVED
+
+
+def test_governance_service_down_is_unavailable() -> None:
+    with pytest.raises(Unavailable):
+        A2AGovernanceAgent("http://127.0.0.1:9").review(request_for("crm-user"))
+
+
+def test_an_entitlement_without_departments_is_open_to_nobody() -> None:
+    nobody = Entitlement(id="x-tool", name="X", description="X", departments=[])
+    assert evaluate_governance(request_for("x-tool"), nobody, "sales").verdict == Verdict.REJECTED

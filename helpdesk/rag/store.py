@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from helpdesk import config
 from helpdesk.interfaces import Unavailable
 from helpdesk.models import Role, Source
 
@@ -21,7 +22,7 @@ class Chunk:
 
 
 def ollama_embed_fn(
-    model: str = "nomic-embed-text",
+    model: str = config.EMBED_MODEL,
     base_url: str = "http://127.0.0.1:11434",
     timeout: float = 30.0,
 ):
@@ -53,23 +54,34 @@ def ollama_embed_fn(
 
 
 def _parse_doc(path: Path, default_roles: list[Role]) -> tuple[list[Role], str]:
+    """Split a document into the roles that may read it and its text.
+
+    `roles` may be written as [a, b] or as a list with one "- a" per line. An unknown or empty role list
+    is an error: guessing could show a restricted document to everyone.
+    """
     raw = path.read_text(encoding="utf-8")
-    if raw.startswith("---"):
-        parts = raw.split("---", 2)
-        if len(parts) == 3:
-            meta_block, body = parts[1], parts[2].strip()
-            for line in meta_block.splitlines():
-                line = line.strip()
-                if line.startswith("roles:"):
-                    val = line.split(":", 1)[1].strip()
-                    # Strip optional [ ... ] brackets and split on commas (handles unquoted YAML lists).
-                    if val.startswith("[") and val.endswith("]"):
-                        val = val[1:-1]
-                    raw_roles = [part.strip().strip("'\"") for part in val.split(",")]
-                    roles = [Role(r.lower()) for r in raw_roles if r]
-                    if roles:
-                        return roles, body
-    return list(default_roles), raw.strip()
+    parts = raw.split("---", 2) if raw.startswith("---") else []
+    if len(parts) != 3:
+        return list(default_roles), raw.strip()
+    body = parts[2].strip()
+    lines = [line.strip() for line in parts[1].splitlines()]
+    start = next((i for i, line in enumerate(lines) if line.startswith("roles:")), None)
+    if start is None:
+        return list(default_roles), body
+
+    names = lines[start].split(":", 1)[1].strip().strip("[]").split(",")
+    for line in lines[start + 1:]:
+        if not line.startswith("- "):
+            break
+        names.append(line[2:])
+    names = [name.strip().strip("'\"").lower() for name in names if name.strip()]
+    try:
+        roles = [Role(name) for name in names]
+    except ValueError as exc:
+        raise ValueError(f"{path.name}: {exc}. Use only {[r.value for r in Role]}.") from exc
+    if not roles:
+        raise ValueError(f"{path.name}: `roles` is empty.")
+    return roles, body
 
 
 def _chunk_text(text: str, chunk_size: int = 600, overlap: int = 80) -> list[str]:
@@ -153,6 +165,10 @@ class ChromaKBStore:
                     embeddings=embeddings,
                     metadatas=metadatas,
                 )
+                # Drop chunks of documents that were removed or shortened since the last run.
+                stale = sorted(set(collection.get(include=[])["ids"]) - set(ids))
+                if stale:
+                    collection.delete(ids=stale)
             except Unavailable:
                 raise
             except Exception as exc:

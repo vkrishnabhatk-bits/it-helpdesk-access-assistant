@@ -1,11 +1,7 @@
 ---
 title: Network Printer Setup and Print Queue Fixes
 category: guides
-roles:
-  - employee
-  - contractor
-  - manager
-  - admin
+roles: [employee, manager, it_staff]
 ---
 
 # Network Printer Setup and Print Queue Fixes

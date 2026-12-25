@@ -4,8 +4,9 @@ import json
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
+from helpdesk import config
 from helpdesk.interfaces import Unavailable
 from helpdesk.models import Citation, RagAnswer, Session, Source
 from helpdesk.rag.store import Chunk, ChromaKBStore
@@ -21,9 +22,9 @@ class RagLLM(Protocol):
 class OllamaRagLLM:
     """Ollama-backed grader, query rewriter, and grounded synthesizer (`qwen3:8b`)."""
 
-    model: str = "qwen3:8b"
+    model: str = config.LLM_MODEL
     base_url: str = "http://127.0.0.1:11434"
-    timeout: float = 60.0
+    timeout: float = config.LLM_TIMEOUT_SECONDS
 
     def _chat(self, system: str, user: str) -> str:
         endpoint = self.base_url.rstrip("/") + "/api/chat"
@@ -60,8 +61,10 @@ class OllamaRagLLM:
     def grade(self, question: str, chunk: Chunk) -> bool:
         verdict = self._chat(
             system=(
-                "You are a strict retrieval relevance grader. "
-                "Reply with ONLY YES if the excerpt directly helps answer the question, or NO otherwise."
+                "You check whether a document excerpt helps answer an IT helpdesk question. "
+                "Reply YES if any part of the excerpt answers the question or fixes the problem. "
+                "A rule that forbids or limits what is asked is an answer, so reply YES. "
+                "Reply NO if the excerpt is only about a similar topic. Reply with ONLY YES or NO."
             ),
             user=f"Question: {question}\nDocument: {chunk.document}\nExcerpt: {chunk.excerpt}",
         ).upper()
@@ -136,95 +139,56 @@ def _fallback_sources(primary: Source) -> list[Source]:
     return [primary] + [s for s in order if s != primary]
 
 
+def _attempt(step: str, fn: Any, *args: Any) -> Any:
+    """Call the model. Any failure becomes `Unavailable`, which the workflow retries."""
+    try:
+        return fn(*args)
+    except Unavailable:
+        raise
+    except Exception as exc:
+        raise Unavailable(f"{step} failed: {exc}") from exc
+
+
 @dataclass
 class AgenticKnowledgeBase:
-    """Implements `helpdesk.interfaces.KnowledgeBase`."""
+    """Implements `helpdesk.interfaces.KnowledgeBase`.
+
+    Tries the likeliest source first, then the others. Only when none of them has a relevant document is
+    the query rewritten, at most `max_rewrites` times, before the answer is "I don't know".
+    """
 
     store: ChromaKBStore
     llm: RagLLM
-    max_rewrites: int = 2
+    max_rewrites: int = config.MAX_QUERY_REWRITES
     top_k: int = 4
 
-    def _search_source(
-        self,
-        question: str,
-        source: Source,
-        session: Session,
-        queries: list[str],
-    ) -> RagAnswer | None:
-        current_query = queries[-1]
+    def answer(self, question: str, session: Session) -> RagAnswer:
+        sources = _fallback_sources(select_source(question))
+        queries = [question]
+        graded: set[tuple[str, str]] = set()  # a chunk found again by a rewritten query gets the same grade
 
         for attempt in range(self.max_rewrites + 1):
-            chunks = self.store.search(
-                query=current_query,
-                source=source,
-                role=session.role,
-                top_k=self.top_k,
-            )
-
-            try:
-                graded = [c for c in chunks if c.roles and self.llm.grade(question, c)]
-            except Unavailable:
-                raise
-            except Exception as exc:
-                raise Unavailable(f"Chunk grading failed: {exc}") from exc
-
-            if graded:
-                try:
-                    text = self.llm.answer(question, graded)
-                except Unavailable:
-                    raise
-                except Exception as exc:
-                    raise Unavailable(f"Answer synthesis failed: {exc}") from exc
-
-                citations = [
-                    Citation(
-                        source=c.source,
-                        document=c.document,
-                        excerpt=c.excerpt[:240],
-                        roles=list(c.roles),
-                    )
-                    for c in graded
-                ]
-                return RagAnswer(
-                    known=True,
-                    text=text,
-                    citations=citations,
-                    queries=list(queries),
-                )
-
+            for source in sources:
+                found = self.store.search(query=queries[-1], source=source, role=session.role, top_k=self.top_k)
+                new = [c for c in found if c.roles and (c.document, c.excerpt) not in graded]
+                graded.update((c.document, c.excerpt) for c in new)
+                relevant = [c for c in new if _attempt("Chunk grading", self.llm.grade, question, c)]
+                if relevant:
+                    return self._cited_answer(question, relevant, queries)
             if attempt < self.max_rewrites:
-                try:
-                    rewritten = self.llm.rewrite(question, current_query, attempt + 1).strip()
-                except Unavailable:
-                    raise
-                except Exception as exc:
-                    raise Unavailable(f"Query rewrite failed: {exc}") from exc
-
-                if rewritten and rewritten != current_query:
-                    current_query = rewritten
-                    if current_query not in queries:
-                        queries.append(current_query)
-
-        return None
-
-    def answer(self, question: str, session: Session) -> RagAnswer:
-        primary = select_source(question)
-        queries: list[str] = [question]
-
-        for source in _fallback_sources(primary):
-            result = self._search_source(
-                question=question,
-                source=source,
-                session=session,
-                queries=queries,
-            )
-            if result is not None:
-                return result
+                rewritten = _attempt("Query rewrite", self.llm.rewrite, question, queries[-1], attempt + 1).strip()
+                if not rewritten or rewritten in queries:
+                    break  # the same query would find the same documents
+                queries.append(rewritten)
 
         return RagAnswer(
             known=False,
             text="I don't know based on the knowledge base documents available to your role.",
-            citations=[],
             queries=queries,
         )
+
+    def _cited_answer(self, question: str, chunks: list[Chunk], queries: list[str]) -> RagAnswer:
+        text = _attempt("Answer synthesis", self.llm.answer, question, chunks)
+        citations = [Citation(source=c.source, document=c.document, excerpt=c.excerpt[:240], roles=list(c.roles))
+                     for c in chunks]
+        return RagAnswer(known=True, text=text, citations=citations, queries=queries)

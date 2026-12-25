@@ -1,17 +1,13 @@
 ---
 title: Requesting Access, Justification Standards, and Approval Flow
 category: guides
-roles:
-  - employee
-  - contractor
-  - manager
-  - admin
+roles: [employee, manager, it_staff]
 ---
 
 # Requesting Access, Justification Standards, and Approval Flow
 
 ## How to Submit a Request
-1. Identify the exact entitlement or application ID needed (for example, `vpn_standard` or a scoped read-only tool).
+1. Identify the exact entitlement or application ID needed (for example, `vpn-standard` or a scoped read-only tool).
 2. Provide a clear business justification covering:
    - The project, ticket, or operational task requiring access
    - The expected duration (temporary vs. standing)

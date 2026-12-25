@@ -1,11 +1,7 @@
 ---
 title: Corporate Wi-Fi and BYOD Acceptable Use Policy
 category: policies
-roles:
-  - employee
-  - contractor
-  - manager
-  - admin
+roles: [employee, manager, it_staff]
 ---
 
 # Corporate Wi-Fi and BYOD Acceptable Use Policy
