@@ -27,7 +27,7 @@ Set `HELPDESK_UI_MODE`:
 
   ```bash
   python -m helpdesk.mcp_servers              # ticketing on :8101, identity on :8102
-  # and the A2A governance agent at HELPDESK_GOVERNANCE_URL, once it is merged
+  python -m helpdesk.governance               # A2A governance agent on :8103
   HELPDESK_UI_MODE=live streamlit run ui/app.py
   ```
 

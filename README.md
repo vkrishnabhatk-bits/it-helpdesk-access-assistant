@@ -12,12 +12,12 @@ and a manager's approval. Agentic AI Assignment 2, Problem 3.
 | Part | Folder | Owner | State |
 |------|--------|-------|-------|
 | Shared core: models, login, access rules, audit | `helpdesk/` | Venkatakrishna Bhat K | Ready |
-| LangGraph workflow | `helpdesk/workflow/` | Venkatakrishna Bhat K | Ready, using stand-ins for the other parts |
+| LangGraph workflow | `helpdesk/workflow/` | Venkatakrishna Bhat K | Ready |
 | Guardrails: input, retrieval, tool calls, output | `helpdesk/guardrails.py`, `helpdesk/workflow/tools.py` | Venkatakrishna Bhat K | Ready |
-| Knowledge base and agentic RAG | `helpdesk/rag/`, `data/kb/` | Mopuri Nagaraju | To do |
-| A2A governance agent | `helpdesk/governance/` | Mopuri Nagaraju | To do |
+| Knowledge base and agentic RAG | `helpdesk/rag/`, `data/kb/` | Mopuri Nagaraju | Ready |
+| A2A governance agent | `helpdesk/governance/` | Mopuri Nagaraju | Ready |
 | Ticketing and identity MCP servers | `helpdesk/mcp_servers/` | D Asritha | Ready |
-| Streamlit UI | `ui/` | D Asritha | Ready, using stand-ins for RAG and governance until they are merged |
+| Streamlit UI | `ui/` | D Asritha | Ready |
 | Sample tickets, scoring, attack tests, report | `data/eval/`, `scripts/`, `tests/` | Suneiil Singhh | To do |
 
 ## How it works
@@ -58,6 +58,24 @@ To run four example tickets through the workflow with the real model and stand-i
 python -m helpdesk.workflow
 pytest -m ollama           # checks the real model's sorting of 20 tickets
 ```
+
+## Running the whole system
+
+With Ollama running, start each of these in its own terminal:
+
+```bash
+python -m helpdesk.mcp_servers                   # ticketing on :8101, identity on :8102
+python -m helpdesk.governance                    # A2A governance agent on :8103
+HELPDESK_UI_MODE=live streamlit run ui/app.py    # the sidebar's "Running parts" shows what is real
+```
+
+## A2A governance agent
+
+A separate service built on the official `a2a-sdk` (A2A 1.0). Its Agent Card is at
+`/.well-known/agent-card.json`. Each review is an A2A task: a decision completes it, and a missing business
+reason stops it as `input-required` until the requester replies. The policy is plain code and reads the
+requester's department from our own records. `A2AGovernanceAgent` in `helpdesk/governance/agent.py`
+implements `GovernanceAgent`.
 
 ## MCP servers and the UI
 
