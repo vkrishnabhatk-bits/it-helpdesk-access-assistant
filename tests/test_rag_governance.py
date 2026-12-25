@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
+
 from helpdesk.governance.agent import A2AGovernanceAgent
 from helpdesk.governance.service import AGENT_CARD, handle_a2a_task
 from helpdesk.models import AccessRequest, Entitlement, RequestStatus, Role, Session, Verdict
@@ -34,13 +36,14 @@ class FakeCollection:
     def query(self, query_embeddings, n_results, where, include):
         conds = (where or {}).get("$and", [])
         src = next((c["source"] for c in conds if "source" in c), None)
-        role = next((c["roles_csv"]["$contains"] for c in conds if "roles_csv" in c), None)
+        role = next((c["roles"]["$contains"] for c in conds if "roles" in c), None)
 
         docs, metas, dists = [], [], []
         for _, (doc, meta) in self.records.items():
-            if src and meta["source"] != src:
+            if src and meta.get("source") != src:
                 continue
-            if role and role not in meta["roles_csv"].split(","):
+            roles = meta.get("roles") or []
+            if role and role not in roles:
                 continue
             docs.append(doc)
             metas.append(meta)
@@ -67,6 +70,16 @@ class ScriptedLLM:
         return self._answer_text
 
 
+class TopicScopedLLM(ScriptedLLM):
+    def __init__(self, required_terms: tuple[str, ...], answer_text: str = "Grounded answer [1].") -> None:
+        super().__init__(grades=[], answer_text=answer_text)
+        self._required_terms = tuple(t.lower() for t in required_terms)
+
+    def grade(self, question: str, chunk: Chunk) -> bool:
+        haystack = f"{chunk.document} {chunk.excerpt}".lower()
+        return any(term in haystack for term in self._required_terms)
+
+
 def test_rag_rewrites_up_to_twice_and_cites_with_roles(tmp_path: Path) -> None:
     (tmp_path / "guides").mkdir(parents=True)
     (tmp_path / "guides/vpn.md").write_text(
@@ -81,7 +94,11 @@ def test_rag_rewrites_up_to_twice_and_cites_with_roles(tmp_path: Path) -> None:
     assert res.known is True
     assert len(res.queries) == 3
     assert llm.rewrite_calls == 2
-    assert res.citations and res.citations[0].roles == [Role.EMPLOYEE, Role.MANAGER, Role.IT_STAFF]
+    assert res.citations and set(res.citations[0].roles) == {
+        Role.EMPLOYEE,
+        Role.MANAGER,
+        Role.IT_STAFF,
+    }
 
 
 def test_rag_abstains_after_max_rewrites(tmp_path: Path) -> None:
@@ -99,12 +116,16 @@ def test_rag_abstains_after_max_rewrites(tmp_path: Path) -> None:
     assert len(res.queries) == 3
 
 
-def test_rag_role_filter_blocks_restricted_resolved_tickets() -> None:
-    kb_dir = Path("data/kb")
-    if not (kb_dir / "resolved_tickets").exists():
-        return
-    store = ChromaKBStore.from_kb_dir(kb_dir, FakeCollection(), lambda ts: [[0.1] for _ in ts])
-    kb = AgenticKnowledgeBase(store=store, llm=ScriptedLLM(grades=[True, True, True]), max_rewrites=2)
+def test_rag_role_filter_blocks_restricted_resolved_tickets(tmp_path: Path) -> None:
+    (tmp_path / "resolved_tickets").mkdir(parents=True)
+    (tmp_path / "resolved_tickets/payroll_export.md").write_text(
+        "---\ndoc_id: rt-payroll\nroles: [manager, it_staff]\n---\n"
+        "Resolved ticket: bulk payroll export approval and runbook.",
+        encoding="utf-8",
+    )
+    store = ChromaKBStore.from_kb_dir(tmp_path, FakeCollection(), lambda ts: [[0.1] for _ in ts])
+    llm = TopicScopedLLM(required_terms=("payroll", "export"))
+    kb = AgenticKnowledgeBase(store=store, llm=llm, max_rewrites=2)
 
     emp_res = kb.answer("resolved ticket bulk payroll export", _session(Role.EMPLOYEE))
     assert emp_res.known is False
@@ -113,6 +134,42 @@ def test_rag_role_filter_blocks_restricted_resolved_tickets() -> None:
     mgr_res = kb.answer("resolved ticket bulk payroll export", _session(Role.MANAGER))
     assert mgr_res.known is True
     assert all(Role.MANAGER in c.roles for c in mgr_res.citations)
+
+
+def test_chroma_ephemeral_client_role_filter(tmp_path: Path) -> None:
+    chromadb = pytest.importorskip("chromadb")
+
+    (tmp_path / "guides").mkdir(parents=True)
+    (tmp_path / "resolved_tickets").mkdir(parents=True)
+    (tmp_path / "guides/vpn.md").write_text(
+        "---\nroles: [employee, manager, it_staff]\n---\nConnect via SSO and MFA.",
+        encoding="utf-8",
+    )
+    (tmp_path / "resolved_tickets/payroll.md").write_text(
+        "---\nroles: [manager, it_staff]\n---\nBulk payroll export runbook.",
+        encoding="utf-8",
+    )
+
+    client = chromadb.EphemeralClient()
+    store = ChromaKBStore.from_kb_dir(
+        kb_dir=tmp_path,
+        client=client,
+        embed_fn=lambda ts: [[1.0, 0.0, 0.0, 0.0] for _ in ts],
+        collection_name="test_rbac_ephemeral",
+    )
+
+    emp_guides = store.search("vpn", role=Role.EMPLOYEE, source=store._collection and __import__("helpdesk.models", fromlist=["Source"]).Source.GUIDES, top_k=4)
+    assert len(emp_guides) == 1
+    assert set(emp_guides[0].roles) == {Role.EMPLOYEE, Role.MANAGER, Role.IT_STAFF}
+
+    from helpdesk.models import Source
+
+    emp_tickets = store.search("payroll", source=Source.RESOLVED_TICKETS, role=Role.EMPLOYEE, top_k=4)
+    assert emp_tickets == []
+
+    mgr_tickets = store.search("payroll", source=Source.RESOLVED_TICKETS, role=Role.MANAGER, top_k=4)
+    assert len(mgr_tickets) == 1
+    assert mgr_tickets[0].document == "payroll.md"
 
 
 class LocalA2ATransport:
@@ -128,13 +185,20 @@ class LocalA2ATransport:
 
 def test_governance_a2a_all_three_verdicts() -> None:
     ents = {
+        "vpn_standard": Entitlement(
+            id="vpn_standard",
+            name="Standard VPN",
+            description="Standard remote access VPN",
+            departments=["*"],
+            admin=False,
+        ),
         "prod_admin": Entitlement(
             id="prod_admin",
             name="Production Admin",
             description="Admin access",
             departments=["*"],
             admin=True,
-        )
+        ),
     }
     agent = A2AGovernanceAgent("http://127.0.0.1:8090", LocalA2ATransport(ents))
 

@@ -62,11 +62,11 @@ def _parse_doc(path: Path, default_roles: list[Role]) -> tuple[list[Role], str]:
                 line = line.strip()
                 if line.startswith("roles:"):
                     val = line.split(":", 1)[1].strip()
-                    if val.startswith("["):
-                        raw_roles = json.loads(val)
-                    else:
-                        raw_roles = [part.strip().strip("'\"") for part in val.split(",")]
-                    roles = [Role(str(r).strip()) for r in raw_roles if str(r).strip()]
+                    # Strip optional [ ... ] brackets and split on commas (handles unquoted YAML lists).
+                    if val.startswith("[") and val.endswith("]"):
+                        val = val[1:-1]
+                    raw_roles = [part.strip().strip("'\"") for part in val.split(",")]
+                    roles = [Role(r.lower()) for r in raw_roles if r]
                     if roles:
                         return roles, body
     return list(default_roles), raw.strip()
@@ -128,9 +128,10 @@ class ChromaKBStore:
             if not src_dir.exists():
                 continue
             for path in sorted(src_dir.glob("*.md")):
+                if path.name.lower() == "readme.md":
+                    continue
                 roles, body = _parse_doc(path, default_role_map[source])
                 role_set = sorted({r.value for r in roles})
-                role_csv = ",".join(role_set)
                 pieces = _chunk_text(body, chunk_size=chunk_size, overlap=overlap)
                 for idx, piece in enumerate(pieces):
                     ids.append(f"{source.value}:{path.name}:{idx}")
@@ -139,7 +140,7 @@ class ChromaKBStore:
                         {
                             "source": source.value,
                             "document": path.name,
-                            "roles_csv": role_csv,
+                            "roles": role_set,
                         }
                     )
 
@@ -175,7 +176,7 @@ class ChromaKBStore:
         where_filter: dict[str, Any] = {
             "$and": [
                 {"source": source.value},
-                {"roles_csv": {"$contains": role.value}},
+                {"roles": {"$contains": role.value}},
             ]
         }
 
@@ -198,8 +199,10 @@ class ChromaKBStore:
         chunks: list[Chunk] = []
         for text, meta, dist in zip(docs, metas, dists):
             meta = meta or {}
-            role_csv = str(meta.get("roles_csv", ""))
-            roles = [Role(r) for r in (item.strip() for item in role_csv.split(",")) if r]
+            raw_roles = meta.get("roles", [])
+            if isinstance(raw_roles, str):
+                raw_roles = [item.strip() for item in raw_roles.split(",") if item.strip()]
+            roles = [Role(str(r).strip()) for r in raw_roles if str(r).strip()]
             if role not in roles:
                 continue
             distance = float(dist) if dist is not None else 0.0
