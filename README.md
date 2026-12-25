@@ -10,6 +10,8 @@ and a manager's approval. Agentic AI Assignment 2, Problem 3.
 **Result:** 8 of 10 resolved, no unauthorised grants, and the CTO claim refused and logged. See
 [the report](docs/report.md), or [the PDF version](docs/report.pdf) with screenshots.
 
+**Demo video:** https://youtu.be/2236XIp-rnY (5 minutes)
+
 ## Status
 
 | Part | Folder | Owner | State |
