@@ -66,7 +66,12 @@ python -m helpdesk.mcp_servers   # ticketing (get_ticket, update_ticket) on :810
 streamlit run ui/app.py          # demo mode runs the MCP servers in-process; see ui/README.md for live mode
 ```
 
-Each server has one read tool (marked `readOnlyHint`) and one write tool. `McpTicketing` and `McpIdentity` in
+Each server has one read tool (marked `readOnlyHint`) and one write tool, and read and write need separate
+permissions: every caller has a token with scopes (`tickets:read`, `tickets:write`, `identity:read`,
+`identity:write`). The workflow's caller has all four; the `reader` caller has only the read scopes, so both
+write tools refuse it. Tokens go in `Authorization: Bearer` over HTTP, are made at random in
+`$HELPDESK_RUNTIME/mcp_tokens.json`, and the servers and the app must share that folder. Connections use MCP
+version 2026-07-28. `McpTicketing` and `McpIdentity` in
 `helpdesk/mcp_servers/client.py` implement `TicketingTools` and `IdentityTools`; pass them to `Assistant` in
 place of the stand-ins. A refused call comes back as `AccessDenied`, and a server that is down as
 `Unavailable`, so the workflow's retry loop handles it. Each server also writes its own `mcp.call` entries to

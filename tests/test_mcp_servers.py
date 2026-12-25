@@ -1,6 +1,11 @@
 """The ticketing and identity MCP servers, called through their clients in-process."""
 
 import asyncio
+import os
+import socket
+import subprocess
+import sys
+import time
 
 import pytest
 from mcp import Client
@@ -8,7 +13,7 @@ from mcp import Client
 from helpdesk import access, audit, config, db, stubs
 from helpdesk.interfaces import Unavailable
 from helpdesk.mcp_servers import identity, ticketing
-from helpdesk.mcp_servers.client import McpIdentity, McpTicketing
+from helpdesk.mcp_servers.client import PROTOCOL_VERSION, McpIdentity, McpTicketing
 from helpdesk.models import GovernanceDecision, RequestStatus, TicketStatus, Verdict
 from helpdesk.workflow import Assistant
 
@@ -110,8 +115,8 @@ def test_server_writes_its_own_audit_entries(users, token):
         users.grant_access("AR-made-up")
     users.get_user("u011")
     calls = [e["details"] for e in audit.read() if e["event"] == "mcp.call"]
-    assert {"server": "helpdesk-identity", "tool": "grant_access", "args": {"request_id": "AR-made-up"},
-            "outcome": "access_denied"} in calls
+    assert {"server": "helpdesk-identity", "tool": "grant_access", "caller": "workflow",
+            "args": {"request_id": "AR-made-up"}, "outcome": "access_denied"} in calls
     assert any(c["tool"] == "get_user" and c["outcome"] == "ok" for c in calls)
 
 
@@ -124,6 +129,87 @@ def test_personal_data_is_masked_in_the_server_log(tickets):
 def test_each_client_calls_only_its_own_tools(tickets):
     with pytest.raises(access.AccessDenied):
         tickets._call("grant_access", object, request_id="AR-1")
+
+
+def test_read_only_caller_is_refused_by_both_write_tools(token):
+    """The plan's "done when": read and write tools need separate permissions."""
+    request = approved_request(token)
+    reader_tickets = McpTicketing(ticketing.server, caller="reader")
+    reader_users = McpIdentity(identity.server, caller="reader")
+
+    assert reader_tickets.get_ticket("DEV-1").id == "DEV-1"  # reading is allowed
+    assert reader_users.get_user("u011").id == "u011"
+    with pytest.raises(access.AccessDenied, match="tickets:write"):
+        reader_tickets.update_ticket("DEV-1", TicketStatus.CLOSED, "Closed by a reader")
+    with pytest.raises(access.AccessDenied, match="identity:write"):
+        reader_users.grant_access(request.id)
+
+    assert db.get_ticket("DEV-1").status == TicketStatus.OPEN
+    assert access.get_request(request.id).status == RequestStatus.APPROVED and access.grants_for("u011") == []
+    refused = [e["details"] for e in audit.read() if e["event"] == "mcp.refused"]
+    assert {(r["tool"], r["caller"]) for r in refused} == {("update_ticket", "reader"), ("grant_access", "reader")}
+
+
+@pytest.mark.parametrize("bad_token", ["", "forged-token"])
+def test_missing_or_forged_token_is_refused_by_every_tool(bad_token):
+    for call in (lambda: McpTicketing(ticketing.server, token=bad_token).get_ticket("DEV-1"),
+                 lambda: McpIdentity(identity.server, token=bad_token).get_user("u011"),
+                 lambda: McpIdentity(identity.server, token=bad_token).grant_access("AR-1")):
+        with pytest.raises(access.AccessDenied, match="No valid caller token"):
+            call()
+
+
+def test_connections_use_mcp_version_2026_07_28():
+    async def version():
+        async with Client(ticketing.server, mode=PROTOCOL_VERSION) as client:
+            return client.protocol_version
+    assert PROTOCOL_VERSION == "2026-07-28" and asyncio.run(version()) == "2026-07-28"
+
+
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+@pytest.fixture
+def http_servers(runtime):
+    """Both servers as real processes over Streamable HTTP, sharing this test's database."""
+    urls = {"ticketing": f"http://127.0.0.1:{free_port()}/mcp", "identity": f"http://127.0.0.1:{free_port()}/mcp"}
+    env = {**os.environ, "HELPDESK_RUNTIME": str(runtime), "HELPDESK_TICKETING_URL": urls["ticketing"],
+           "HELPDESK_IDENTITY_URL": urls["identity"]}
+    processes = [subprocess.Popen([sys.executable, "-m", f"helpdesk.mcp_servers.{name}"], env=env,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for name in urls]
+    try:
+        for url in urls.values():
+            port = int(url.split(":")[2].split("/")[0])
+            for _ in range(100):
+                with socket.socket() as probe:
+                    if probe.connect_ex(("127.0.0.1", port)) == 0:
+                        break
+                time.sleep(0.2)
+        yield urls
+    finally:
+        for process in processes:
+            process.terminate()
+            process.wait(timeout=10)
+
+
+def test_permissions_hold_over_http_with_bearer_tokens(http_servers, token):
+    request = approved_request(token)
+    reader = McpIdentity(http_servers["identity"], caller="reader")
+    assert reader.get_user("u011").department == "engineering"
+    with pytest.raises(access.AccessDenied):
+        reader.grant_access(request.id)
+    with pytest.raises(access.AccessDenied):
+        McpTicketing(http_servers["ticketing"], caller="reader").update_ticket("DEV-1", TicketStatus.CLOSED, "x")
+    with pytest.raises(access.AccessDenied):
+        McpTicketing(http_servers["ticketing"], token="forged-token").get_ticket("DEV-1")
+
+    workflow = McpIdentity(http_servers["identity"])
+    assert workflow.grant_access(request.id).status == RequestStatus.PROVISIONED
+    assert McpTicketing(http_servers["ticketing"]).update_ticket("DEV-1", TicketStatus.ESCALATED, "ok").status \
+        == TicketStatus.ESCALATED
 
 
 def test_unreachable_server_is_unavailable(monkeypatch):

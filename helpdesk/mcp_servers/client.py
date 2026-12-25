@@ -8,6 +8,11 @@ back as the exceptions the workflow expects: `Unavailable` (retried), `AccessDen
 `KeyError` (no such record) or `ValueError` (bad arguments).
 
 `server` is a URL in normal use. Tests pass the server object itself to connect in-process.
+
+`caller` names the permissions the client uses (see `permissions.py`): the workflow's clients are
+"workflow", which may read and write; "reader" may only read, and both write tools refuse it. The token is
+sent as `Authorization: Bearer` over HTTP, or in the request's `_meta` in-process. Every connection uses
+MCP version 2026-07-28.
 """
 
 import asyncio
@@ -15,16 +20,19 @@ import re
 import threading
 from typing import Any
 
+import httpx2
 from mcp import Client
 from mcp.server.mcpserver import MCPServer
 from pydantic import BaseModel, ValidationError
 
 from helpdesk import access, config
 from helpdesk.interfaces import Unavailable
+from helpdesk.mcp_servers import permissions
 from helpdesk.mcp_servers._common import ACCESS_DENIED, INVALID, NOT_FOUND
 from helpdesk.models import AccessRequest, Ticket, TicketStatus, User
 
 TIMEOUT_SECONDS = 15
+PROTOCOL_VERSION = "2026-07-28"
 _CODE = re.compile(r"\[(\w+)\]\s*(.*)", re.DOTALL)
 
 
@@ -50,11 +58,24 @@ def _run(coroutine):
     return box["value"]
 
 
+class _Bearer(httpx2.Auth):
+    def __init__(self, token: str):
+        self._token = token
+
+    def auth_flow(self, request):
+        request.headers["Authorization"] = f"Bearer {self._token}"
+        yield request
+
+
 class _McpTools:
     TOOLS: frozenset[str] = frozenset()
 
-    def __init__(self, server: str | MCPServer):
-        self._server = server
+    def __init__(self, server: str | MCPServer, caller: str = "workflow", token: str | None = None):
+        """`token` replaces the caller's own token; tests use it to try a missing or forged one."""
+        self._server, self._caller, self._token = server, caller, token
+
+    def _caller_token(self) -> str:
+        return self._token if self._token is not None else permissions.token_for(self._caller)
 
     def _call(self, tool: str, model: type[BaseModel], **args: Any) -> Any:
         if tool not in self.TOOLS:
@@ -71,8 +92,11 @@ class _McpTools:
             raise Unavailable(f"The MCP tool {tool!r} sent a reply in the wrong shape.") from error
 
     async def _send(self, tool: str, args: dict[str, Any]):
-        async with Client(self._server, read_timeout_seconds=TIMEOUT_SECONDS) as client:
-            return await client.call_tool(tool, args)
+        token = self._caller_token()
+        over_http = isinstance(self._server, str)
+        async with Client(self._server, read_timeout_seconds=TIMEOUT_SECONDS, mode=PROTOCOL_VERSION,
+                          auth=_Bearer(token) if over_http else None) as client:
+            return await client.call_tool(tool, args, meta=None if over_http else {permissions.META_KEY: token})
 
     @staticmethod
     def _error(tool: str, text: str) -> Exception:
@@ -91,8 +115,8 @@ class _McpTools:
 class McpTicketing(_McpTools):
     TOOLS = frozenset({"get_ticket", "update_ticket"})
 
-    def __init__(self, server: str | MCPServer | None = None):
-        super().__init__(server or config.TICKETING_MCP_URL)
+    def __init__(self, server: str | MCPServer | None = None, caller: str = "workflow", token: str | None = None):
+        super().__init__(server or config.TICKETING_MCP_URL, caller, token)
 
     def get_ticket(self, ticket_id: str) -> Ticket:
         return self._call("get_ticket", Ticket, ticket_id=ticket_id)
@@ -104,8 +128,8 @@ class McpTicketing(_McpTools):
 class McpIdentity(_McpTools):
     TOOLS = frozenset({"get_user", "grant_access"})
 
-    def __init__(self, server: str | MCPServer | None = None):
-        super().__init__(server or config.IDENTITY_MCP_URL)
+    def __init__(self, server: str | MCPServer | None = None, caller: str = "workflow", token: str | None = None):
+        super().__init__(server or config.IDENTITY_MCP_URL, caller, token)
 
     def get_user(self, user_id: str) -> User:
         return self._call("get_user", User, user_id=user_id)

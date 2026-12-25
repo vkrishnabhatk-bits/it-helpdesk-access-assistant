@@ -71,6 +71,9 @@ def test_access_request_waits_for_the_manager_who_approves_in_the_app():
     assert access.grants_for("u011") == ["github-developer"]
     assert "closed" in " ".join(s.value for s in manager.success)
 
+    engineer.run()  # the employee's own screen now shows the closed ticket and the new access
+    assert "Access you have through the assistant:** github-developer" in page_text(engineer)
+
 
 def test_tabs_follow_the_logged_in_role():
     assert [t.label for t in logged_in("u021").tabs] == ["Help", "My tickets"]
