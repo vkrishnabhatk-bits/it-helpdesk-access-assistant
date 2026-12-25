@@ -16,8 +16,8 @@ and a manager's approval. Agentic AI Assignment 2, Problem 3.
 | Guardrails: input, retrieval, tool calls, output | `helpdesk/guardrails.py`, `helpdesk/workflow/tools.py` | Venkatakrishna Bhat K | Ready |
 | Knowledge base and agentic RAG | `helpdesk/rag/`, `data/kb/` | Mopuri Nagaraju | To do |
 | A2A governance agent | `helpdesk/governance/` | Mopuri Nagaraju | To do |
-| Ticketing and identity MCP servers | `helpdesk/mcp_servers/` | D Asritha | To do |
-| Streamlit UI | `ui/` | D Asritha | To do |
+| Ticketing and identity MCP servers | `helpdesk/mcp_servers/` | D Asritha | Ready |
+| Streamlit UI | `ui/` | D Asritha | Ready, using stand-ins for RAG and governance until they are merged |
 | Sample tickets, scoring, attack tests, report | `data/eval/`, `scripts/`, `tests/` | Suneiil Singhh | To do |
 
 ## How it works
@@ -58,6 +58,19 @@ To run four example tickets through the workflow with the real model and stand-i
 python -m helpdesk.workflow
 pytest -m ollama           # checks the real model's sorting of 20 tickets
 ```
+
+## MCP servers and the UI
+
+```bash
+python -m helpdesk.mcp_servers   # ticketing (get_ticket, update_ticket) on :8101, identity (get_user, grant_access) on :8102
+streamlit run ui/app.py          # demo mode runs the MCP servers in-process; see ui/README.md for live mode
+```
+
+Each server has one read tool (marked `readOnlyHint`) and one write tool. `McpTicketing` and `McpIdentity` in
+`helpdesk/mcp_servers/client.py` implement `TicketingTools` and `IdentityTools`; pass them to `Assistant` in
+place of the stand-ins. A refused call comes back as `AccessDenied`, and a server that is down as
+`Unavailable`, so the workflow's retry loop handles it. Each server also writes its own `mcp.call` entries to
+the audit log.
 
 ## Using the workflow
 

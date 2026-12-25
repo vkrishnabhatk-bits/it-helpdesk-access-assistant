@@ -1,0 +1,60 @@
+"""Ticketing MCP server: get_ticket (read) and update_ticket (write).
+
+Run it with:  python -m helpdesk.mcp_servers.ticketing   (listens on HELPDESK_TICKETING_URL)
+"""
+
+from mcp.server.mcpserver import MCPServer
+from mcp.types import ToolAnnotations
+
+from helpdesk import config, db
+from helpdesk.mcp_servers._common import INVALID, NOT_FOUND, audited, tool_error
+from helpdesk.models import Ticket, TicketStatus
+
+NAME = "helpdesk-ticketing"
+
+server = MCPServer(
+    NAME,
+    title="IT helpdesk ticketing",
+    instructions="Read a ticket with get_ticket. Only the helpdesk workflow should call update_ticket.",
+)
+
+
+def _load(ticket_id: str) -> Ticket:
+    ticket = db.get_ticket(ticket_id)
+    if ticket is None:
+        raise tool_error(NOT_FOUND, f"No ticket {ticket_id!r}.")
+    return ticket
+
+
+@server.tool(
+    title="Get ticket",
+    annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
+)
+@audited(NAME, "get_ticket")
+def get_ticket(ticket_id: str) -> Ticket:
+    """Read one ticket by its ID. Changes nothing."""
+    return _load(ticket_id)
+
+
+@server.tool(
+    title="Update ticket",
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True,
+                                openWorldHint=False),
+)
+@audited(NAME, "update_ticket")
+def update_ticket(ticket_id: str, status: TicketStatus, resolution: str) -> Ticket:
+    """Set a ticket's status and the message the requester sees. A closed ticket cannot be changed."""
+    if len(resolution) > config.MAX_TICKET_CHARS:
+        raise tool_error(INVALID, f"The resolution is longer than {config.MAX_TICKET_CHARS} characters.")
+    if _load(ticket_id).status == TicketStatus.CLOSED:
+        raise tool_error(INVALID, f"Ticket {ticket_id!r} is closed and cannot be changed.")
+    with db.connect() as conn:
+        conn.execute("UPDATE tickets SET status = ?, resolution = ? WHERE id = ?",
+                     (TicketStatus(status), resolution, ticket_id))
+    return _load(ticket_id)
+
+
+if __name__ == "__main__":
+    from helpdesk.mcp_servers import serve
+
+    serve(server, config.TICKETING_MCP_URL)
