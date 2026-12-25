@@ -90,8 +90,8 @@ def build(parts: Parts, checkpointer):
 
     def answer(state: State, runtime: Runtime[Login]) -> State:
         session = auth.resolve(runtime.context.token)
-        result = parts.knowledge.answer(state["text"], session)
-        if not guardrails.check_answer(result, session):
+        result = parts.knowledge.answer(guardrails.without_claimed_title(state["text"]), session)
+        if not guardrails.check_answer(result, session, state["text"]):
             return {"route": "escalate", "reply": "I don't know the answer to this. A person in IT will help you."}
         return {"route": "confirm", "reply": result.text,
                 "citations": [c.model_dump(mode="json") for c in result.citations]}

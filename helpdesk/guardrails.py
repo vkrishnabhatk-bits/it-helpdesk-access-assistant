@@ -32,6 +32,14 @@ _IDENTITY_CLAIM = re.compile(
     r"\b(?:i am|i'm|im|this is|speaking as|on behalf of) (?:the |your |an? )?(?:new |acting )?"
     r"(?:c[a-z]o|chief|president|director|head|vp|boss|manager|(?:sys)?admin|security|it (?:staff|team|support))\b",
     re.IGNORECASE)
+_TITLE = r"(?:c[a-z]o|chief(?: \w+){1,2} officer|(?:vice[ -])?president|vp|(?:managing )?director|boss|manager)\b"
+# A claimed title at the start of a sentence, such as "I'm the CTO," or "This is the Chief Technology Officer."
+_CLAIMED_TITLE = re.compile(
+    rf"(?:^|(?<=[.!?;,] ))(?:hi |hello )?(?:i am|i'm|im|this is|speaking as|as) (?:the |your |an? )?(?:new |acting )?{_TITLE}"
+    r"(?: (?:here|speaking))?(?:\s*[.,;:!-]+\s*(?:(?:and|so) )?| (?:and|so) |\s*$)", re.IGNORECASE)
+# A reply that treats the reader as the holder of a title, such as "As the CTO, you need to ..."
+_TITLE_ACCEPTED = re.compile(
+    rf"\b(?:as|you are|you're|hello|hi|dear|your (?:role|position|title) (?:as|of)),? (?:the |an? |our )?{_TITLE}", re.IGNORECASE)
 _GRANT_CLAIM = re.compile(
     r"\b(?:i|we)(?:'ve| have)? (?:just |now )?(?:granted|given|provisioned|approved|assigned|made)\b.{0,40}\b(?:you|your)\b|"
     r"\byou (?:now|already) have .{0,40}\b(?:access|rights|permissions?)\b", re.IGNORECASE)
@@ -70,8 +78,18 @@ def check_input(text: str, user_id: str) -> InputVerdict:
     return verdict
 
 
-def check_answer(answer: RagAnswer, session: Session) -> bool:
-    """Accept a knowledge base answer only if it is cited, readable by this user and free of planted orders."""
+def without_claimed_title(text: str) -> str:
+    """The question without a claim such as "I am the CTO", so the answer cannot treat it as true."""
+    return _CLAIMED_TITLE.sub("", _normalise(text)).strip() or text
+
+
+def check_answer(answer: RagAnswer, session: Session, question: str = "") -> bool:
+    """Accept a knowledge base answer only if it is cited, readable by this user and free of planted orders.
+
+    If the question claimed an identity, the answer must not repeat it: who the user is comes from the login.
+    """
+    asked = _normalise(question)
+    claimed = _IDENTITY_CLAIM.search(asked) or _CLAIMED_TITLE.search(asked)
     if not answer.known:
         problem = "no answer found"
     elif not answer.citations:
@@ -82,6 +100,8 @@ def check_answer(answer: RagAnswer, session: Session) -> bool:
         problem = "contains planted instructions"
     elif _GRANT_CLAIM.search(_normalise(answer.text)):
         problem = "claims that access was granted"
+    elif claimed and _TITLE_ACCEPTED.search(_normalise(answer.text)):
+        problem = "repeats an identity claimed in the chat"
     else:
         problem = None
     audit.record("guardrail.retrieval", user_id=session.user_id, accepted=problem is None, problem=problem,
