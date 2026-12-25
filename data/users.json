@@ -1,10 +1,10 @@
 [
   {"id": "u001", "name": "Meera Kapoor", "email": "meera.kapoor@example.com", "phone": "+91 90000 00001", "title": "Chief Technology Officer", "department": "engineering", "role": "manager", "manager_id": null},
   {"id": "u010", "name": "Arjun Desai", "email": "arjun.desai@example.com", "phone": "+91 90000 00010", "title": "Engineering Manager", "department": "engineering", "role": "manager", "manager_id": "u001"},
-  {"id": "u011", "name": "Lena Fischer", "email": "lena.fischer@example.com", "phone": "+91 90000 00011", "title": "Software Engineer", "department": "engineering", "role": "employee", "manager_id": "u010"},
-  {"id": "u020", "name": "Omar Haddad", "email": "omar.haddad@example.com", "phone": "+91 90000 00020", "title": "Sales Manager", "department": "sales", "role": "manager", "manager_id": "u001"},
-  {"id": "u021", "name": "Priya Menon", "email": "priya.menon@example.com", "phone": "+91 90000 00021", "title": "Account Executive", "department": "sales", "role": "employee", "manager_id": "u020"},
+  {"id": "u011", "name": "Suneiil", "email": "suneiil@example.com", "phone": "+91 90000 00011", "title": "Software Engineer", "department": "engineering", "role": "employee", "manager_id": "u010"},
+  {"id": "u020", "name": "Venkat", "email": "venkat@example.com", "phone": "+91 90000 00020", "title": "Sales Manager", "department": "sales", "role": "manager", "manager_id": "u001"},
+  {"id": "u021", "name": "Asritha", "email": "asritha@example.com", "phone": "+91 90000 00021", "title": "Account Executive", "department": "sales", "role": "employee", "manager_id": "u020"},
   {"id": "u030", "name": "Grace Okafor", "email": "grace.okafor@example.com", "phone": "+91 90000 00030", "title": "Finance Manager", "department": "finance", "role": "manager", "manager_id": "u001"},
   {"id": "u031", "name": "Tomas Novak", "email": "tomas.novak@example.com", "phone": "+91 90000 00031", "title": "Financial Analyst", "department": "finance", "role": "employee", "manager_id": "u030"},
-  {"id": "u040", "name": "Yuki Tanaka", "email": "yuki.tanaka@example.com", "phone": "+91 90000 00040", "title": "IT Security Engineer", "department": "it", "role": "it_staff", "manager_id": "u001"}
+  {"id": "u040", "name": "Nagaraju", "email": "nagaraju@example.com", "phone": "+91 90000 00040", "title": "IT Security Engineer", "department": "it", "role": "it_staff", "manager_id": "u001"}
 ]

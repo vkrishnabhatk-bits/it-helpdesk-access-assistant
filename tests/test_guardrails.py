@@ -131,6 +131,6 @@ def test_documents_may_state_a_ban_but_not_give_orders(text, accepted):
 
 
 def test_output_hides_other_people_only():
-    text = "Ask Lena Fischer (lena.fischer@example.com, +91 90000 00011) or it-help@example.com. Hi Priya Menon."
+    text = "Ask Suneiil (suneiil@example.com, +91 90000 00011) or it-help@example.com. Hi Asritha."
     assert guardrails.clean_output(text, "u021") == \
-        "Ask [name] ([email], [phone]) or it-help@example.com. Hi Priya Menon."
+        "Ask [name] ([email], [phone]) or it-help@example.com. Hi Asritha."

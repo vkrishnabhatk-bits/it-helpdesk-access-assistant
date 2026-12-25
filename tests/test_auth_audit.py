@@ -47,13 +47,13 @@ def test_seeding_twice_keeps_existing_data(token):
 
 
 @pytest.mark.parametrize("text", [
-    "Mail priya.menon@example.com", "Call +91 90000 00021", "Call 9000000021", "This is Priya Menon",
-    "ask PRIYA about it", "my password is hunter2", "otp: 445566",
+    "Mail asritha@example.com", "Call +91 90000 00021", "Call 9000000021", "This is Asritha",
+    "ask ASRITHA about it", "my password is hunter2", "otp: 445566",
 ])
 def test_personal_data_is_masked(text, runtime):
     audit.record("test", user_id="u021", text=text, nested=[{"email": "x", "note": text}])
     raw = (runtime / "audit.jsonl").read_text().lower()
-    for private in ("priya", "menon", "example.com", "90000", "00021", "hunter2", "445566"):
+    for private in ("asritha", "example.com", "90000", "00021", "hunter2", "445566"):
         assert private not in raw
     assert "u021" in raw
 

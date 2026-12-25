@@ -144,9 +144,9 @@ def test_server_writes_its_own_audit_entries(users, token):
 
 
 def test_personal_data_is_masked_in_the_server_log(tickets):
-    tickets.update_ticket("DEV-1", TicketStatus.ESCALATED, "Call Priya Menon on +91 90000 00021")
+    tickets.update_ticket("DEV-1", TicketStatus.ESCALATED, "Call Asritha on +91 90000 00021")
     entry = [e for e in audit.read() if e["event"] == "mcp.call"][-1]
-    assert "Priya" not in str(entry) and "90000" not in str(entry)
+    assert "Asritha" not in str(entry) and "90000" not in str(entry)
 
 
 def test_each_client_calls_only_its_own_tools(tickets):
