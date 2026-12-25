@@ -52,7 +52,7 @@ def build(chosen: str | None = None) -> Parts:
 def _live(part: str, labels: dict[str, str], make, fallback):
     try:
         built, label = make()
-    except Exception as error:  # not merged yet, or its service is down: say so and carry on
+    except Exception as error:  # its service is down: say so and carry on
         labels[part] = f"stand-in ({type(error).__name__}: {error})"[:160]
         return fallback()
     labels[part] = label
