@@ -18,7 +18,7 @@ and a manager's approval. Agentic AI Assignment 2, Problem 3.
 | A2A governance agent | `helpdesk/governance/` | Mopuri Nagaraju | Ready |
 | Ticketing and identity MCP servers | `helpdesk/mcp_servers/` | D Asritha | Ready |
 | Streamlit UI | `ui/` | D Asritha | Ready |
-| Sample tickets, scoring, attack tests, report | `data/eval/`, `scripts/`, `tests/` | Suneiil Singhh | To do |
+| Sample tickets, scoring, attack tests, report | `data/eval/`, `scripts/`, `tests/` | Suneiil Singhh | Ready, except the report |
 
 ## How it works
 
