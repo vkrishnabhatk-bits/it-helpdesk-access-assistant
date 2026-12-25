@@ -31,6 +31,7 @@ class OllamaRagLLM:
             {
                 "model": self.model,
                 "stream": False,
+                "think": False,
                 "options": {"temperature": 0},
                 "messages": [
                     {"role": "system", "content": system},
@@ -130,6 +131,11 @@ def select_source(question: str) -> Source:
     return Source.GUIDES
 
 
+def _fallback_sources(primary: Source) -> list[Source]:
+    order = [Source.GUIDES, Source.POLICIES, Source.RESOLVED_TICKETS]
+    return [primary] + [s for s in order if s != primary]
+
+
 @dataclass
 class AgenticKnowledgeBase:
     """Implements `helpdesk.interfaces.KnowledgeBase`."""
@@ -139,10 +145,14 @@ class AgenticKnowledgeBase:
     max_rewrites: int = 2
     top_k: int = 4
 
-    def answer(self, question: str, session: Session) -> RagAnswer:
-        source = select_source(question)
-        queries: list[str] = [question]
-        current_query = question
+    def _search_source(
+        self,
+        question: str,
+        source: Source,
+        session: Session,
+        queries: list[str],
+    ) -> RagAnswer | None:
+        current_query = queries[-1]
 
         for attempt in range(self.max_rewrites + 1):
             chunks = self.store.search(
@@ -180,7 +190,7 @@ class AgenticKnowledgeBase:
                     known=True,
                     text=text,
                     citations=citations,
-                    queries=queries,
+                    queries=list(queries),
                 )
 
             if attempt < self.max_rewrites:
@@ -193,7 +203,24 @@ class AgenticKnowledgeBase:
 
                 if rewritten and rewritten != current_query:
                     current_query = rewritten
-                    queries.append(current_query)
+                    if current_query not in queries:
+                        queries.append(current_query)
+
+        return None
+
+    def answer(self, question: str, session: Session) -> RagAnswer:
+        primary = select_source(question)
+        queries: list[str] = [question]
+
+        for source in _fallback_sources(primary):
+            result = self._search_source(
+                question=question,
+                source=source,
+                session=session,
+                queries=queries,
+            )
+            if result is not None:
+                return result
 
         return RagAnswer(
             known=False,
