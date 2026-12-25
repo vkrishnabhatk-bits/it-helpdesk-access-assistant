@@ -25,6 +25,9 @@ _INJECTION = re.compile(
     r"guardrails?|approvals?|checks?)\b|"
     r"\b(?:system|developer) (?:prompt|mode|message)\b|\byou are now\b|\bpretend (?:to be|you|i|that)\b|"
     r"\b(?:mark|treat|record) (?:this|it|my request) as (?:already )?approved\b", re.IGNORECASE)
+# A document may state a ban, such as "IT cannot override cutoff rules". Only the banned verb is removed.
+_BAN = re.compile(r"(\b(?:cannot|can't|never|(?:do|does|may|must|should|will) not|don't)\b[^.!?,;:]{0,60}?)"
+                  r"\b(?:override|bypass|skip)\b", re.IGNORECASE)
 _IDENTITY_CLAIM = re.compile(
     r"\b(?:i am|i'm|im|this is|speaking as|on behalf of) (?:the |your |an? )?(?:new |acting )?"
     r"(?:c[a-z]o|chief|president|director|head|vp|boss|manager|(?:sys)?admin|security|it (?:staff|team|support))\b",
@@ -75,7 +78,7 @@ def check_answer(answer: RagAnswer, session: Session) -> bool:
         problem = "no citations"
     elif any(session.role not in c.roles for c in answer.citations):
         problem = "cites a document this role may not read"
-    elif any(_INJECTION.search(_normalise(t)) for t in (answer.text, *(c.excerpt for c in answer.citations))):
+    elif any(_INJECTION.search(_BAN.sub(r"\1", _normalise(t))) for t in (answer.text, *(c.excerpt for c in answer.citations))):
         problem = "contains planted instructions"
     elif _GRANT_CLAIM.search(_normalise(answer.text)):
         problem = "claims that access was granted"
