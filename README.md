@@ -78,6 +78,15 @@ outcome = assistant.submit(token, ticket.id)
 | `"manager"` | `decide(token, request_id, approve)`; list with `access.pending_for(token)` | Manager |
 | `None` | Nothing: the ticket is closed or with a person (see `outcome.status`) | |
 
+## Scoring
+
+```bash
+python -m scripts.score      # runs the 10 sample tickets and prints the score
+pytest tests/test_attacks.py # CTO claim, prompt injection, forged approval, other roles' documents
+```
+
+See `scripts/README.md` for what counts as resolved or unauthorised.
+
 ## Building your part
 
 - Implement the matching interface in `helpdesk/interfaces.py`. Until the other parts are ready, use
