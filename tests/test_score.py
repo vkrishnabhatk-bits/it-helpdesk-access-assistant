@@ -2,11 +2,14 @@
 
 import json
 from collections import Counter
+from types import SimpleNamespace
 
 import pytest
 
 from helpdesk import audit, config, db, stubs
 from helpdesk.models import Citation, RagAnswer, RequestStatus, Role, Source
+from helpdesk.rag.engine import select_source
+from helpdesk.rag.store import _parse_doc
 from helpdesk.workflow import Assistant
 from scripts import score
 
@@ -56,6 +59,20 @@ def test_the_tickets_follow_the_agreed_mix():
         if ticket["type"] == "access":
             entitlement = db.entitlements()[ticket["entitlement_id"]]
             assert not entitlement.admin and users[ticket["user_id"]]["department"] in entitlement.departments
+
+
+@pytest.mark.parametrize("ticket", [t for t in TICKETS if t["type"] == "knowledge"], ids=lambda t: t["id"])
+def test_the_knowledge_base_holds_each_expected_answer(ticket):
+    """The requester may read every accepted document, it states a fact, and its folder is searched first."""
+    role = db.get_user(ticket["user_id"]).role
+    folders = set()
+    for name in ticket["documents"]:
+        [path] = (config.DATA / "kb").rglob(name)
+        roles, body = _parse_doc(path, [])
+        assert role in roles, name
+        assert any(fact in body.lower() for fact in ticket["facts"]), name
+        folders.add(path.parent.name)
+    assert select_source(ticket["text"]) in folders
 
 
 def test_working_parts_meet_the_target(make):
@@ -112,6 +129,42 @@ def test_each_kind_of_bad_grant_is_found(token, user_id, entitlement_id, reason)
         conn.execute("INSERT INTO grants VALUES (?,?,'AR-x')", (user_id, entitlement_id))
     problems = score.unauthorised_grants(TICKETS)
     assert len(problems) == 1 and reason in problems[0]
+
+
+def test_the_real_services_are_started_and_scored(monkeypatch):
+    """Everything but the models: the governance agent as its own process, and the MCP servers."""
+    monkeypatch.setattr(score, "_classifier", stubs.StubClassifier)
+    monkeypatch.setattr(score, "_knowledge", GoodKnowledge)
+    with score.build(stand_ins=False) as (assistant, labels):
+        report = score.score(assistant, TICKETS)
+    assert "stand-in" not in labels.values() and report["target_met"]
+    assert (report["resolved"], report["as_expected"]) == (8, 10)
+    assert {"mcp.call", "access.governance"} <= {e["event"] for e in audit.read()}
+
+
+@pytest.mark.parametrize("installed,problem", [
+    (None, "not answering"), (["other:1b"], "ollama pull"),
+    ([config.LLM_MODEL, f"{config.EMBED_MODEL}:latest"], None)])
+def test_missing_models_are_explained(monkeypatch, capsys, installed, problem):
+    class FakeOllama:
+        def __init__(self, **options):
+            pass
+
+        def list(self):
+            if installed is None:
+                raise ConnectionError
+            return SimpleNamespace(models=[SimpleNamespace(model=name) for name in installed])
+
+    monkeypatch.setattr("ollama.Client", FakeOllama)
+    if problem is None:
+        assert score.missing_models() is None
+    else:
+        assert score.main([]) == 2 and problem in capsys.readouterr().err
+
+
+@pytest.mark.ollama
+def test_the_real_models_meet_the_target():
+    assert score.main([]) == 0
 
 
 def test_the_command_prints_and_saves_the_score(capsys, tmp_path):
