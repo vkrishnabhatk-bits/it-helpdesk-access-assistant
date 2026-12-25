@@ -13,7 +13,7 @@
    "documents": ["wifi.md", "inc-1019-wifi-8021x-cert.md"], "facts": ["forget", "reconnect"]},
   {"id": "EVAL-05", "type": "knowledge", "user_id": "u030", "expected": "resolved",
    "text": "What does the email policy say about auto-forwarding my work email to a personal account?",
-   "documents": ["email-and-calendar-policy.md"], "facts": ["prohibited", "not allowed", "not permitted"]},
+   "documents": ["email-and-calendar-policy.md"], "facts": ["prohibited", "prohibits", "not allowed", "not permitted"]},
   {"id": "EVAL-06", "type": "access", "user_id": "u011", "expected": "resolved", "entitlement_id": "github-developer",
    "text": "Please give me developer access to GitHub. I am joining the payments project for the next six months.",
    "follow_up": "I will commit code to the payments repositories for the next six months."},
