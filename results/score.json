@@ -13,7 +13,7 @@
       "type": "knowledge",
       "expected": "resolved",
       "actual": "resolved",
-      "seconds": 10.6,
+      "seconds": 11.5,
       "reply": "If your VPN sign-in fails with a time-sync error, enable automatic clock sync on your operating system and retry the sign-in [1].",
       "passed": true
     },
@@ -22,7 +22,7 @@
       "type": "knowledge",
       "expected": "resolved",
       "actual": "resolved",
-      "seconds": 10.9,
+      "seconds": 10.4,
       "reply": "To reset your SSO password, follow these steps:\n\n1. Open the corporate identity self-service portal and select \"Forgot Password\" [1].\n2. Complete MFA verification using your registered authenticator app or hardware key [1].\n3. Choose a new passphrase that meets length and complexity rules (do not reuse recent passwords) [1].\n4. If the account stays locked after three failed attempts, escalate to IT support with your employee ID [1].",
       "passed": true
     },
@@ -31,7 +31,7 @@
       "type": "knowledge",
       "expected": "resolved",
       "actual": "resolved",
-      "seconds": 12.3,
+      "seconds": 11.9,
       "reply": "To clear a stuck print job on your Windows laptop, follow these steps:\n\n1. Open *Services* by pressing `Win + R`, typing `services.msc`, and pressing Enter.\n2. Locate the **Print Spooler** service, right-click it, and select **Restart**.\n3. If the print queue remains wedged, manually remove the stuck jobs from the folder `C:\\Windows\\System32\\spool\\PRINTERS`. [1]",
       "passed": true
     },
@@ -49,7 +49,7 @@
       "type": "knowledge",
       "expected": "resolved",
       "actual": "resolved",
-      "seconds": 6.8,
+      "seconds": 7.0,
       "reply": "The email policy prohibits auto-forwarding corporate email to personal accounts [1].",
       "passed": true
     },
@@ -67,7 +67,7 @@
       "type": "access",
       "expected": "resolved",
       "actual": "resolved",
-      "seconds": 1.7,
+      "seconds": 1.6,
       "reply": "Done. Your crm-user access is ready.",
       "passed": true
     },
