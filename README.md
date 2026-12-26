@@ -12,18 +12,18 @@ and a manager's approval. Agentic AI Assignment 2, Problem 3.
 
 **Demo video:** https://youtu.be/2236XIp-rnY (5 minutes)
 
-## Status
+## Project parts and owners
 
-| Part | Folder | Owner | State |
-|------|--------|-------|-------|
-| Shared core: models, login, access rules, audit | `helpdesk/` | Venkatakrishna Bhat K | Ready |
-| LangGraph workflow | `helpdesk/workflow/` | Venkatakrishna Bhat K | Ready |
-| Guardrails: input, retrieval, tool calls, output | `helpdesk/guardrails.py`, `helpdesk/workflow/tools.py` | Venkatakrishna Bhat K | Ready |
-| Knowledge base and agentic RAG | `helpdesk/rag/`, `data/kb/` | Mopuri Nagaraju | Ready |
-| A2A governance agent | `helpdesk/governance/` | Mopuri Nagaraju | Ready |
-| Ticketing and identity MCP servers | `helpdesk/mcp_servers/` | D Asritha | Ready |
-| Streamlit UI | `ui/` | D Asritha | Ready |
-| Sample tickets, scoring, attack tests, report | `data/eval/`, `scripts/`, `tests/`, `docs/report.md` | Suneiil Singhh | Ready |
+| Part | Folder | Owner |
+|------|--------|-------|
+| Shared core: models, login, access rules, audit | `helpdesk/` | Venkatakrishna Bhat K |
+| LangGraph workflow | `helpdesk/workflow/` | Venkatakrishna Bhat K |
+| Guardrails: input, retrieval, tool calls, output | `helpdesk/guardrails.py`, `helpdesk/workflow/tools.py` | Venkatakrishna Bhat K |
+| Knowledge base and agentic RAG | `helpdesk/rag/`, `data/kb/` | Mopuri Nagaraju |
+| A2A governance agent | `helpdesk/governance/` | Mopuri Nagaraju |
+| Ticketing and identity MCP servers | `helpdesk/mcp_servers/` | D Asritha |
+| Streamlit UI | `ui/` | D Asritha |
+| Sample tickets, scoring, attack tests, report | `data/eval/`, `scripts/`, `tests/`, `docs/report.md` | Suneiil Singhh |
 
 ## How it works
 
